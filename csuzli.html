@@ -135,6 +135,7 @@ const VMAX=(()=>{let lo=4,hi=40;for(let i=0;i<30;i++){const m=(lo+hi)/2;if(range
 const M=window.Matter;
 let G=null;
 function kingSpd(g){const min=Math.max(0,(g.k-g.startK)/3600);return KING_PXS*(1+.12*Math.floor(min))/60} // percenként 12%-kal gyorsul
+function pigLvl(g){return 1+.18*Math.floor(Math.max(0,(g.k-g.startK)/3600))} // a malacok másfélszer olyan gyorsan gyorsulnak
 function lvl(g){return 1+.12*Math.floor(Math.max(0,(g.k-g.startK)/3600))}
 function newGame({names,ids,ai}){
   const E=M.Engine.create();E.gravity.y=1;E.positionIterations=8;E.velocityIterations=6;
@@ -168,7 +169,7 @@ function buildTower(g,s,drop){
 function spawnPig(g,yOff){
   const helm=Math.random()<.3,r=helm?PIG_R+2:PIG_R;
   const x=W*2/5+Math.random()*W/5;
-  const b=M.Bodies.circle(x,(yOff??-40),r,{density:.002,friction:.3,frictionAir:.01,restitution:.1,label:'pig',collisionFilter:{category:CAT.pig,mask:CAT.ground|CAT.block|CAT.bird}});
+  const b=M.Bodies.circle(x,(yOff??-40),r,{density:.002,friction:.3,frictionAir:.01,restitution:.1,label:'pig',collisionFilter:{category:CAT.pig,mask:CAT.ground|CAT.bird}});
   M.Body.setInertia(b,Infinity);
   const p={id:g.nextId++,t:helm?'h':'n',lives:helm?2:1,dir:Math.random()<.5?-1:1,body:b,r,kt:0,lastX:x,born:g.k,cd:0,landed:false};
   b.plugin={k:'pig',e:p};g.pigs.push(p);M.World.add(g.E.world,b);
@@ -308,13 +309,16 @@ function step(g){
   for(const p of g.pigs){
     if(p.dead)continue;const b=p.body;
     if(g.k<p.kt||!p.landed)continue;
-    const spd=ks*(p.t==='n'?1.2:1.5);
+    const spd=KING_PXS/60*pigLvl(g)*(p.t==='n'?1.2:1.5);
     if(play&&Math.abs(b.velocity.y)<1.2)M.Body.setVelocity(b,{x:b.velocity.x+(p.dir*spd-b.velocity.x)*.3,y:b.velocity.y});
     if(b.position.x<SLX[0]+60)p.dir=1;else if(b.position.x>SLX[1]-60)p.dir=-1;
     if(g.k%30===0){if(play&&Math.abs(b.position.x-p.lastX)<spd*6&&g.k-p.kt>40)p.dir*=-1;p.lastX=b.position.x}
     if(b.position.y>H+200)hitPig(g,p,-1,9);
   }
   M.Engine.update(E,TICK);
+  // a tereptárgyak nem akadályozzák a malacokat, de a lezuhanó elem eltalálja őket
+  const fast=g.blocks.filter(b=>Math.hypot(b.body.velocity.x,b.body.velocity.y)>4.2).map(b=>b.body);
+  if(fast.length)for(const p of g.pigs){if(p.dead)continue;for(const c of M.Query.collides(p.body,fast)){const bb=c.bodyA===p.body?c.bodyB:c.bodyA;hitPig(g,p,bb.plugin.e.own,1);break}}
   if(g.rm.length){g.rm.forEach(b=>M.World.remove(E.world,b));g.rm=[]}
   // csúzli ledöntése
   if(play){
