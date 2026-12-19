@@ -99,7 +99,7 @@ ol,ul{padding-left:20px;margin:0}
   <h1>Torpedó</h1>
   <span class="dot" id="conn" hidden title="Kapcsolat"></span>
   <span class="chip" id="hcode" hidden></span>
-  <button class="ghost" id="snd" aria-pressed="true">Hang: be</button>
+  <button class="ghost" id="snd" aria-pressed="true">Hang</button>
   <button class="ghost" id="leave" hidden>Kilépés</button>
 </header>
 <script>/* mqtt.js 5.18.0, MIT licenc */
@@ -706,7 +706,9 @@ function render(){
   if(inGame)renderGame();else renderHome();
 }
 $('leave').onclick=leave;
-const sndBtn=()=>{$('snd').textContent=Snd.on?'Hang: be':'Hang: ki';$('snd').setAttribute('aria-pressed',String(Snd.on))};
+const SPK='<svg width="20" height="20" viewBox="0 0 24 24" aria-hidden="true" style="vertical-align:-4px"><path d="M4 9h4l5-4v14l-5-4H4z" fill="currentColor"/>';
+const sndBtn=()=>{const b=$('snd');b.innerHTML=Snd.on?SPK+'<path d="M16 8.5a5 5 0 0 1 0 7M18.5 6a8.5 8.5 0 0 1 0 12" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"/></svg> Hang':SPK+'<path d="M16 9l6 6M22 9l-6 6" stroke="currentColor" stroke-width="2" stroke-linecap="round"/></svg> Néma';
+  b.setAttribute('aria-pressed',String(Snd.on));b.setAttribute('aria-label',Snd.on?'Hang bekapcsolva, koppints a némításhoz':'Némítva, koppints a hang bekapcsolásához');b.classList.toggle('ghost',Snd.on)};
 $('snd').onclick=()=>{Snd.on=!Snd.on;LS.set('tp:snd',Snd.on);Snd.init();sndBtn();if(Snd.on)Snd.play('click')};sndBtn();
 if(/[?&]debug/.test(location.search))window.__tp=()=>({S,ai,opp,g:game()});
 
