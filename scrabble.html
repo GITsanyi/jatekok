@@ -637,7 +637,7 @@ function renderLobby(){
    <p class="muted">Küldd el ezt a kódot a többieknek. Ők a játék oldalán a „Belépés kóddal” résznél írják be.</p>
    <button class="ghost small" id="copy">Kód másolása</button>
    <ul class="plist">${list||'<li class="muted">Kapcsolódás…</li>'}</ul>
-   ${S.host?`<button class="main" id="start" style="width:100%">Indulhat a játék (${present().length} fő)</button>${present().length>8?'<p class="hint">Legfeljebb 8 fő játszhat, a többiek nézők lesznek.</p>':''}`
+   ${S.host?(present().length<2?`<button class="main" style="width:100%" disabled>Várjuk a többieket…</button><p class="hint">Ha mindenki belépett a kóddal, itt megjelenik a neve, és indulhat a játék.</p>`:`<button class="main" id="start" style="width:100%">Indulhat a játék (${present().length} fő)</button>${present().length>8?'<p class="hint">Legfeljebb 8 fő játszhat, a többiek nézők lesznek.</p>':''}`)
      :`<p class="muted">Várjuk, hogy ${esc(h?h.presence.name:'a szobanyitó')} elindítsa a játékot.</p>`}
   </div>${S.err?`<p class="err">${esc(S.err)}</p>`:''}`;
   if($('start'))$('start').onclick=startGame;
@@ -719,9 +719,11 @@ function renderGame(){
     $('zout').onclick=()=>{const w=$('vp').clientWidth;zoomAt(Z.s/1.5,w/2,w/2)};
   }
   const n=S.G.order.length;
+  const newcomers=present().filter(p=>!S.G.order.includes(p.presence.id)).map(p=>p.presence.name||'?');
   $('top').innerHTML=S.G.order.map(id=>`<span class="pchip${R.cur===id&&!R.over?' cur':''}${isHere(id)?'':' away'}">${esc(nameOf(id))}${id===myId?' (te)':''} <b>${R.scores[id]}</b></span>`).join('')+`<span class="pchip bag">Zsák: ${R.bag}</span>`;
   const st=$('status');st.innerHTML=statusText();st.classList.toggle('mine',myTurn());
-  $('last').innerHTML=lastText();
+  $('last').innerHTML=lastText()+(S.host&&newcomers.length&&!R.over?`<div class="row" style="margin-top:6px"><span>Bejött: ${newcomers.map(esc).join(', ')}.</span><button class="small" id="restart" style="flex:none">Újrakezdés velük együtt</button></div>`:'');
+  if($('restart'))$('restart').onclick=()=>{if(R.t===0||confirm('A mostani játék eredménye elvész. Újrakezded?'))startGame()};
   $('bd').innerHTML=boardHtml();applyZ();
   R.board.forEach(b=>{if(b)seenBoard.add(b.tid)});
   const below=$('below');
