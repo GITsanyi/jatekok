@@ -118,9 +118,9 @@ const TOUCH=matchMedia('(pointer:coarse)').matches;
 
 const COLORS=[['Zöld','#4cd964'],['Kék','#3d8bff'],['Narancs','#ff9f1c'],['Lila','#b07cff'],['Sárga','#ffe14d'],['Türkiz','#2ee6d6'],['Rózsaszín','#ff6fb5'],['Fehér','#eef2ee']];
 const DIRS={U:[0,-1],D:[0,1],L:[-1,0],R:[1,0]},OPP={U:'D',D:'U',L:'R',R:'L'};
-const SPEEDS=[['Lassú',210],['Közepes',160],['Gyors',115]];
-const DURS=[2,3,5];
-const START_LEN=3,FLOWER_CUT=3;
+const SPEEDS=[['Lassú',300],['Közepes',229],['Gyors',164]];
+const DURS=[3,5,10];
+const START_LEN=3,LIVES=5;
 
 /* ================= A játék szabályai (egyedül és a szobanyitó telefonján fut) ================= */
 const key=(g,x,y)=>x+y*g.W;
@@ -132,7 +132,7 @@ function newGame({players,ms,dur,solo}){
   players.forEach((p,i)=>{
     const y=Math.round((i+1)*H/(n+1)),right=i%2===0,x=right?4:W-5,d=right?'R':'L';
     const b=[];for(let j=0;j<START_LEN;j++)b.push([right?x-j:x+j,y]);
-    g.sn[p.id]={id:p.id,n:p.name,c:p.col,b,d,q:[],gr:0,al:true,rs:0,gh:0,ap:0,dt:0,best:START_LEN};
+    g.sn[p.id]={id:p.id,n:p.name,c:p.col,b,d,q:[],gr:0,al:true,rs:0,gh:0,ap:0,dt:0,best:START_LEN,pt:0,lv:LIVES};
   });
   fill(g);
   return g;
@@ -159,7 +159,7 @@ function fill(g){
 }
 function addPlayer(g,p){
   if(g.sn[p.id])return;
-  g.sn[p.id]={id:p.id,n:p.name,c:p.col,b:[],d:'R',q:[],gr:0,al:false,rs:g.k,gh:0,ap:0,dt:0,best:START_LEN};
+  g.sn[p.id]={id:p.id,n:p.name,c:p.col,b:[],d:'R',q:[],gr:0,al:false,rs:g.k,gh:0,ap:0,dt:0,best:START_LEN,pt:0,lv:LIVES};
 }
 function respawn(g,s){
   const occ=occupied(g);
@@ -184,14 +184,14 @@ function step(g){
   g.k++;
   if(g.ph==='count'){if(g.k>=g.cd){g.ph='play';g.ev.push(['go'])}else{Object.values(g.sn).forEach(s=>{while(s.q.length){const d=s.q.shift();if(d!==OPP[s.d])s.d=d}})}return}
   const all=Object.values(g.sn);
-  if(!g.solo)all.forEach(s=>{if(!s.al&&g.k>=s.rs)respawn(g,s)});
+  all.forEach(s=>{if(!s.al&&s.lv>0&&g.k>=s.rs)respawn(g,s)});
   const plan=[];
   for(const s of all){
     if(!s.al)continue;
     while(s.q.length){const d=s.q.shift();if(d!==s.d&&d!==OPP[s.d]){s.d=d;break}}
     const [dx,dy]=DIRS[s.d],h=s.b[0],nh=[h[0]+dx,h[1]+dy];
-    const ea=g.ap.findIndex(a=>a[0]===nh[0]&&a[1]===nh[1]);
-    plan.push({s,nh,ea,keep:s.gr>0||ea>=0,die:false});
+    const ea=g.ap.findIndex(a=>a[0]===nh[0]&&a[1]===nh[1]),fa=g.fl.findIndex(a=>a[0]===nh[0]&&a[1]===nh[1]);
+    plan.push({s,nh,ea,fa,keep:s.gr>0||ea>=0||fa>=0,die:false,hit:[],len:s.b.length});
   }
   const own=new Map();
   for(const p of plan){const s=p.s,n=s.b.length-(p.keep?0:1);for(let i=0;i<n;i++){const kk=key(g,s.b[i][0],s.b[i][1]);if(!own.has(kk))own.set(kk,[]);own.get(kk).push(s.id)}}
@@ -200,16 +200,18 @@ function step(g){
     const [x,y]=p.nh;
     if(x<0||y<0||x>=g.W||y>=g.H){p.die=true;continue}
     const o=own.get(key(g,x,y))||[];
-    for(const id of o){if(id===p.s.id||(!ghost(p.s)&&!ghost(g.sn[id]))){p.die=true;break}}
+    for(const id of o){if(id===p.s.id){p.die=true;break}if(!ghost(p.s)&&!ghost(g.sn[id])){p.die=true;p.hit=[id];break}}
   }
   for(let i=0;i<plan.length;i++)for(let j=i+1;j<plan.length;j++){
     const a=plan[i],b=plan[j];
-    if(a.nh[0]===b.nh[0]&&a.nh[1]===b.nh[1]&&!ghost(a.s)&&!ghost(b.s)){a.die=true;b.die=true}
+    if(a.nh[0]===b.nh[0]&&a.nh[1]===b.nh[1]&&!ghost(a.s)&&!ghost(b.s)){a.die=true;b.die=true;a.hit=[b.s.id];b.hit=[a.s.id]}
   }
   for(const p of plan){
     const s=p.s;
     if(p.die){
-      s.al=false;s.dt++;s.rs=g.k+Math.ceil(2500/g.ms);s.q=[];g.ev.push(['die',s.id]);
+      // a kígyó hossza pont lesz; akinek nekiment, megkapja a hossza felét (felfelé kerekítve)
+      s.al=false;s.dt++;s.lv--;s.pt+=p.len;s.rs=g.k+Math.ceil(2500/g.ms);s.q=[];g.ev.push(['die',s.id,p.len]);
+      for(const id of p.hit){const v=g.sn[id],bonus=Math.ceil(p.len/2);if(v){v.pt+=bonus;g.ev.push(['hit',id,bonus,s.id])}}
       if(!g.solo){const occ=occupied(g);let dropped=0;for(let i=2;i<s.b.length&&dropped<8;i+=3){const c=s.b[i];if(!occ.has(key(g,c[0],c[1]))){g.ap.push([c[0],c[1]]);occ.add(key(g,c[0],c[1]));dropped++}}}
       continue;
     }
@@ -217,21 +219,20 @@ function step(g){
     if(p.ea>=0){
       const cur=g.ap.findIndex(a=>a[0]===p.nh[0]&&a[1]===p.nh[1]);if(cur>=0)g.ap.splice(cur,1);
       s.ap++;g.ev.push(['eat',s.id]);
-      if(g.solo&&s.ap%5===0)g.ms=Math.max(80,Math.round(g.ms*.93));
+      if(g.solo&&s.ap%5===0)g.ms=Math.max(110,Math.round(g.ms*.93));
     }
     if(s.gr>0)s.gr--;
     if(!p.keep)s.b.pop();
-    const fi=g.fl.findIndex(f=>f[0]===p.nh[0]&&f[1]===p.nh[1]);
-    if(fi>=0){g.fl.splice(fi,1);let cut=0;while(cut<FLOWER_CUT&&s.b.length>START_LEN){s.b.pop();cut++}g.ev.push(['flower',s.id]);g.flT=g.k}
+    if(p.fa>=0){const fi=g.fl.findIndex(f=>f[0]===p.nh[0]&&f[1]===p.nh[1]);if(fi>=0)g.fl.splice(fi,1);s.ap++;g.ev.push(['flower',s.id]);g.flT=g.k}
     s.best=Math.max(s.best,s.b.length);
   }
-  if(g.solo&&all.some(s=>!s.al)){g.ph='over';g.ev.push(['over']);return}
+  if(all.every(s=>!s.al&&(s.lv<=0||s.rs===Infinity))){g.ph='over';g.ev.push(['over']);return}
   // a virág időnként máshová költözik
   if(g.fl.length&&g.k-g.flT>Math.round(20000/g.ms)){g.fl.shift();g.flT=g.k}
   fill(g);
-  if(!g.solo&&g.k>=g.end){g.ph='over';g.ev.push(['over'])}
+  if(!g.solo&&g.k>=g.end){all.forEach(s=>{if(s.al){s.pt+=s.b.length;s.fin=1}});g.ph='over';g.ev.push(['over'])}
 }
-const scoreOf=s=>s.al?s.b.length:START_LEN;
+const scoreOf=s=>s.pt;
 function ranking(st){return Object.values(st.sn).sort((a,b)=>scoreOf(b)-scoreOf(a)||b.ap-a.ap)}
 
 /* ---------- Tömörítés a hálózathoz ---------- */
@@ -241,11 +242,11 @@ const flat=a=>a.flat();
 const unflat=a=>{const r=[];for(let i=0;i+1<a.length;i+=2)r.push([a[i],a[i+1]]);return r};
 function enc(g){
   return{g:g.gid,k:g.k,ph:g.ph,cd:g.cd,end:g.end,ms:g.ms,W:g.W,H:g.H,ap:flat(g.ap),fl:flat(g.fl),ev:g.ev,
-    sn:Object.values(g.sn).map(s=>[s.id,s.n,s.c,s.al?1:0,s.gh>g.k?1:0,s.ap,s.dt,s.best,s.b.length?s.b[0][0]:0,s.b.length?s.b[0][1]:0,path(s.b),s.d,s.b.length?1:0])};
+    sn:Object.values(g.sn).map(s=>[s.id,s.n,s.c,s.al?1:0,s.gh>g.k?1:0,s.ap,s.dt,s.best,s.b.length?s.b[0][0]:0,s.b.length?s.b[0][1]:0,path(s.b),s.d,s.b.length?1:0,s.pt,s.lv])};
 }
 function dec(m){
   const sn={};
-  for(const a of m.sn||[]){sn[a[0]]={id:a[0],n:a[1],c:a[2],al:!!a[3],gh:a[4]?Infinity:0,ap:a[5],dt:a[6],best:a[7],b:a[12]?unpath(a[8],a[9],a[10]):[],d:a[11]}}
+  for(const a of m.sn||[]){sn[a[0]]={id:a[0],n:a[1],c:a[2],al:!!a[3],gh:a[4]?Infinity:0,ap:a[5],dt:a[6],best:a[7],b:a[12]?unpath(a[8],a[9],a[10]):[],d:a[11],pt:a[13]||0,lv:a[14]??0}}
   return{gid:m.g,k:m.k,ph:m.ph,cd:m.cd,end:m.end,ms:m.ms,W:m.W,H:m.H,ap:unflat(m.ap||[]),fl:unflat(m.fl||[]),ev:m.ev||[],sn};
 }
 function view(g){ // a saját (helyi) játék ugyanolyan formában, ahogy a hálózaton jönne
@@ -303,6 +304,7 @@ const Snd={ctx:null,on:LS.get('kg:snd')!==false,
       case'go':this.tone(990,.3,{type:'triangle',vol:.17});break;
       case'win':[523,659,784,1047].forEach((f,i)=>this.tone(f,i===3?.6:.2,{type:'triangle',vol:.15,at:i*.16}));break;
       case'sad':[392,330,262].forEach((f,i)=>this.tone(f,.25,{type:'triangle',vol:.14,at:i*.22}));break;
+      case'bonus':[784,988,1175].forEach((f,i)=>this.tone(f,.12,{type:'triangle',vol:.14,at:i*.08}));break;
       case'click':this.tone(600,.05,{type:'triangle',vol:.06});break;
     }}catch(e){}
   }
@@ -456,6 +458,7 @@ function showState(v){
       if(e[0]==='eat')Snd.play('eat');
       if(e[0]==='flower'){Snd.play('flower');buzz(40)}
       if(e[0]==='die'){Snd.play('die');buzz([120,60,120])}
+      if(e[0]==='hit'){Snd.play('bonus');buzz(60);flash('+'+e[2])}
     }
   }
   if(v.ph==='count'){const c=Math.ceil((v.cd-v.k)*v.ms/1000);if(c!==lastCount){lastCount=c;if(c>0)Snd.play('beep')}}else lastCount=null;
@@ -535,9 +538,10 @@ function draw(){
     c.font=`800 ${Math.round(cs*v.W*.3)}px Rubik,system-ui,sans-serif`;c.textAlign='center';c.textBaseline='middle';c.fillStyle='#ffd166';c.fillText(String(n),cs*v.W/2,cs*v.H/2);
   }
   const me=v.sn[myId];
-  if(me&&!me.al&&!v.solo&&v.ph==='play'&&me.b.length){
-    c.font=`800 ${Math.round(cs*v.W*.07)}px Rubik,system-ui,sans-serif`;c.textAlign='center';c.textBaseline='middle';
-    c.lineWidth=4;c.strokeStyle='rgba(0,0,0,.8)';c.strokeText('Hoppá! Mindjárt újra jössz…',cs*v.W/2,cs*v.H/2);c.fillStyle='#fff';c.fillText('Hoppá! Mindjárt újra jössz…',cs*v.W/2,cs*v.H/2);
+  if(me&&!me.al&&v.ph==='play'&&(me.b.length||me.lv<=0)){
+    const msg=me.lv>0?`Hoppá! Még ${me.lv} életed van…`:'Elfogytak az életeid';
+    c.font=`800 ${Math.round(cs*v.W*.065)}px Rubik,system-ui,sans-serif`;c.textAlign='center';c.textBaseline='middle';
+    c.lineWidth=4;c.strokeStyle='rgba(0,0,0,.8)';c.strokeText(msg,cs*v.W/2,cs*v.H/2);c.fillStyle='#fff';c.fillText(msg,cs*v.W/2,cs*v.H/2);
   }
 }
 // a ghost (villogó) kígyók és a forgó virágok miatt folyamatosan frissítünk
@@ -546,8 +550,8 @@ function draw(){
 function updateBar(){
   const b=$('bar');if(!b||!ST)return;
   const v=ST;
-  if(v.solo){const s=v.sn[myId];b.innerHTML=`<span class="p"><i class="sw" style="background:${COLORS[s.c][1]}"></i>Hossz: <b>${s.b.length}</b></span><span class="p">🍎 <b>${s.ap}</b></span><span class="p">Rekord: <b>${LS.get('kg:best')||0}</b></span>`}
-  else b.innerHTML=ranking(v).map(s=>`<span class="p${s.id===myId?' me':''}${s.al?'':' dead'}"><i class="sw" style="background:${COLORS[s.c]?COLORS[s.c][1]:'#ccc'}"></i>${esc(s.n)} <b>${s.al?s.b.length:'–'}</b></span>`).join('');
+  if(v.solo){const s=v.sn[myId];b.innerHTML=`<span class="p"><i class="sw" style="background:${COLORS[s.c][1]}"></i>Pont: <b>${s.pt}</b></span><span class="p">Hossz: <b>${s.al?s.b.length:'–'}</b></span><span class="p" title="Életek">❤️ <b>${s.lv}</b></span><span class="p">Rekord: <b>${LS.get('kg:best2')||0}</b></span>`}
+  else b.innerHTML=ranking(v).map(s=>`<span class="p${s.id===myId?' me':''}${s.al?'':' dead'}"><i class="sw" style="background:${COLORS[s.c]?COLORS[s.c][1]:'#ccc'}"></i>${esc(s.n)} <b>${s.pt}</b> <span title="Életek">❤️${s.lv}</span></span>`).join('');
   const ck=$('clock');
   if(ck){if(v.solo){ck.textContent=SPEEDS[S.spd][0]}else{const sec=Math.max(0,Math.ceil((v.end-Math.max(v.k,v.cd))*v.ms/1000));ck.textContent=Math.floor(sec/60)+':'+String(sec%60).padStart(2,'0')}}
 }
@@ -568,10 +572,10 @@ function heroSnake(){
 }
 function renderHome(){
   app.innerHTML=`<div class="hero" id="hero"></div>
-  <p class="muted" style="text-align:center;margin:4px 0 0">Az almától hosszabb leszel, a virágtól rövidebb. Ne menj neki a falnak, se a kígyóknak!</p>
+  <p class="muted" style="text-align:center;margin:4px 0 0">Az alma és a virág is növeli a kígyót. 5 életed van: minden élet végén a kígyód hossza pont lesz. Ha valaki nekimegy a kígyódnak, megkapod a hossza felét.</p>
   <div class="card"><h2>A neved</h2><input id="name" maxlength="14" placeholder="pl. Mama" value="${esc(S.name)}" autocomplete="off"></div>
   <div class="card"><h2>A kígyód színe</h2>${colorPicker()}</div>
-  <div class="card"><h2>Egyedül</h2>${segHtml('spd',SPEEDS.map(s=>s[0]),S.spd)}<button class="main" id="solo" style="width:100%;margin-top:10px">Játék egyedül</button>${LS.get('kg:best')?`<p class="hint">Rekordod: ${LS.get('kg:best')} hosszú kígyó.</p>`:''}</div>
+  <div class="card"><h2>Egyedül</h2>${segHtml('spd',SPEEDS.map(s=>s[0]),S.spd)}<button class="main" id="solo" style="width:100%;margin-top:10px">Játék egyedül</button>${LS.get('kg:best2')?`<p class="hint">Rekordod: ${LS.get('kg:best2')} pont.</p>`:''}</div>
   <div class="card"><h2>Többen, mindenki a saját telefonján</h2><p class="muted" style="margin-top:0">Te nyitod a szobát, a kódot elküldöd a többieknek.</p><button class="main" id="create" style="width:100%">Szoba nyitása</button>
    <div class="row" style="margin-top:10px"><input id="code" placeholder="Szobakód, pl. KLMN" maxlength="8" autocomplete="off" style="text-transform:uppercase"><button id="join" style="flex:none">Belépés</button></div></div>
   ${S.err?`<p class="err">${esc(S.err)}</p>`:''}`;
@@ -640,16 +644,17 @@ addEventListener('keydown',e=>{
   if(m){e.preventDefault();press(m)}
 });
 
+function flash(t){const top=$('stitle');if(!top)return;const sp=document.createElement('b');sp.textContent=' '+t+' pont!';sp.style.color='var(--gold)';top.appendChild(sp);setTimeout(()=>sp.remove(),1800)}
 function removeOver(){const o=$('over');if(o)o.remove()}
 function showOver(){
   if(!ST||ST.ph!=='over')return;
   removeOver();
   const d=document.createElement('div');d.id='over';
   if(ST.solo){
-    const s=ST.sn[myId],len=s.b.length,best=LS.get('kg:best')||0,rec=s.ap>0&&len>best;
-    if(rec)LS.set('kg:best',len);
+    const s=ST.sn[myId],len=s.pt,best=LS.get('kg:best2')||0,rec=s.ap>0&&len>best;
+    if(rec)LS.set('kg:best2',len);
     Snd.play(rec?'win':'sad');
-    d.innerHTML=`<div class="box"><h2>${rec?'Új rekord!':'Vége!'}</h2><p class="big">${len}</p><p class="muted" style="margin-top:0">hosszú lett a kígyód · ${s.ap} almát ettél</p>${!rec&&best?`<p>Rekord: ${best}</p>`:''}
+    d.innerHTML=`<div class="box"><h2>${rec?'Új rekord!':'Vége!'}</h2><p class="big">${len}</p><p class="muted" style="margin-top:0">pontot gyűjtöttél · ${s.ap} almát és virágot ettél</p>${!rec&&best?`<p>Rekord: ${best}</p>`:''}
       <div class="btns"><button class="ghost" id="menu">Menü</button><button class="main" id="again">Újra</button></div></div>`;
     document.body.appendChild(d);
     $('again').onclick=()=>startSolo();$('menu').onclick=()=>{removeOver();leave()};
@@ -662,10 +667,10 @@ function showOver(){
   Snd.play(iWon?'win':'sad');if(iWon)buzz([200,100,200]);
   const hp=hostPeer();
   d.innerHTML=`<div class="box"><h2>${winners.length>1?'Döntetlen!':'Győztes:'}</h2><p class="big" style="font-size:36px">${winners.map(s=>esc(s.n)).join(', ')}</p>
-    <table><thead><tr><th></th><th>Név</th><th style="text-align:right">Hossz</th><th style="text-align:right">🍎</th><th style="text-align:right">🏆</th></tr></thead><tbody>
+    <table><thead><tr><th></th><th>Név</th><th style="text-align:right">Pont</th><th style="text-align:right">🍎</th><th style="text-align:right">🏆</th></tr></thead><tbody>
     ${r.map((s,i)=>`<tr><td>${i+1}.</td><td><i class="sw" style="background:${COLORS[s.c]?COLORS[s.c][1]:'#ccc'};vertical-align:-2px"></i> ${esc(s.n)}${s.id===myId?' <span class="muted">(te)</span>':''}</td><td class="n">${scoreOf(s)}</td><td class="n">${s.ap}</td><td class="n">${w[s.id]||0}</td></tr>`).join('')}
     </tbody></table>
-    <p class="hint">A kör végén a leghosszabb kígyó nyer. Akinek épp nincs kígyója, ${START_LEN} hosszúnak számít.</p>
+    <p class="hint">Minden élet végén a kígyó hossza pont lesz. Aki többet gyűjt, nyer.</p>
     <div class="btns">${S.host?`<button class="ghost" id="lobby">Szoba</button><button class="main" id="again">Új kör</button>`:`<p class="muted" style="flex:1">Várjuk, hogy ${esc(hp?hp.name:'a szobanyitó')} új kört indítson.</p><button class="ghost" id="lobby" style="flex:none">Bezár</button>`}</div></div>`;
   document.body.appendChild(d);
   if($('again')){$('again').onclick=()=>startRound();$('again').focus()}
