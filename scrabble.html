@@ -53,7 +53,7 @@ main{max-width:640px;margin:0 auto;padding:10px}
 .last{font-size:14px;color:var(--muted);margin:0 0 6px;min-height:20px}
 
 /* tábla, nagyítással */
-.vpwrap{position:relative}
+.vpwrap{position:relative;width:min(100%,max(300px,calc(100svh - var(--below,330px))));margin:0 auto}
 #vp{position:relative;width:100%;aspect-ratio:1;overflow:hidden;border-radius:10px;background:#062016;touch-action:none;user-select:none;-webkit-user-select:none}
 #bd{position:absolute;left:0;top:0;width:100%;height:100%;transform-origin:0 0;container-type:size;display:grid;grid-template-columns:repeat(16,1fr);grid-template-rows:repeat(16,1fr);background:var(--felt)}
 #bd .lab{display:grid;place-items:center;font-size:2.4cqw;font-weight:700;color:var(--line);background:#0a3f28}
@@ -536,6 +536,13 @@ function activate(L){S.live=S[L].slice();S.p1=[];S.p2=[];S.layer='live';S.hint='
 function shuffleRack(){S.order=shuffle(S.order.slice(),Math.random);Snd.play('click');save();render()}
 function recall(){S[curLayer()]=[];S.sel=null;save();render()}
 
+function fitBoard(){
+  const vw=document.querySelector('.vpwrap');if(!vw)return;
+  const top=vw.getBoundingClientRect().top+scrollY;
+  const below=$('below');const bh=R&&R.over?0:(below?below.offsetHeight:0);
+  document.documentElement.style.setProperty('--below',Math.round(top+bh+16)+'px');
+  applyZ();
+}
 /* ---------- Nagyítás / mozgatás ---------- */
 const Z={s:1,x:0,y:0};
 function applyZ(){
@@ -724,10 +731,10 @@ function renderGame(){
   const st=$('status');st.innerHTML=statusText();st.classList.toggle('mine',myTurn());
   $('last').innerHTML=lastText()+(S.host&&newcomers.length&&!R.over?`<div class="row" style="margin-top:6px"><span>Bejött: ${newcomers.map(esc).join(', ')}.</span><button class="small" id="restart" style="flex:none">Újrakezdés velük együtt</button></div>`:'');
   if($('restart'))$('restart').onclick=()=>{if(R.t===0||confirm('A mostani játék eredménye elvész. Újrakezded?'))startGame()};
-  $('bd').innerHTML=boardHtml();applyZ();
+  $('bd').innerHTML=boardHtml();
   R.board.forEach(b=>{if(b)seenBoard.add(b.tid)});
   const below=$('below');
-  if(R.over){below.innerHTML=overHtml();if($('newgame'))$('newgame').onclick=startGame;return}
+  if(R.over){below.innerHTML=overHtml();fitBoard();if($('newgame'))$('newgame').onclick=startGame;return}
   const inGame=S.G.order.includes(myId);
   if(!inGame){below.innerHTML='<p class="hint">Ebben a játékban nézőként vagy itt.</p>';return}
   const L=curLayer(),used=new Set(S[L].map(x=>x.tid));
@@ -760,6 +767,7 @@ function renderGame(){
   }
   below.innerHTML=`<div class="rackbar"><div class="rack" id="rack">${rackH}</div></div>${layers}<div class="hint${hintErr?' err':''}">${hint||''}</div><div class="ctrl">${ctrl}</div>`;
   myRack().forEach(x=>seenRack.add(x));
+  fitBoard();
   bindRack();
   below.querySelectorAll('[data-l]').forEach(b=>b.onclick=()=>{S.layer=b.dataset.l;S.sel=null;S.hint='';render()});
   below.querySelectorAll('[data-act]').forEach(b=>b.onclick=()=>activate(b.dataset.act));
@@ -841,7 +849,7 @@ const SPK='<svg width="20" height="20" viewBox="0 0 24 24" aria-hidden="true" st
 const sndBtn=()=>{const b=$('snd');b.innerHTML=Snd.on?SPK+'<path d="M16 8.5a5 5 0 0 1 0 7M18.5 6a8.5 8.5 0 0 1 0 12" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"/></svg> Hang':SPK+'<path d="M16 9l6 6M22 9l-6 6" stroke="currentColor" stroke-width="2" stroke-linecap="round"/></svg> Néma';
   b.setAttribute('aria-pressed',String(Snd.on));b.classList.toggle('ghost',Snd.on)};
 $('snd').onclick=()=>{Snd.on=!Snd.on;LS.set('sc:snd',Snd.on);Snd.init();sndBtn();if(Snd.on)Snd.play('click')};sndBtn();
-addEventListener('resize',()=>applyZ());
+addEventListener('resize',()=>{if($('vp'))fitBoard()});
 if(/[?&]debug/.test(location.search))window.__sc={get S(){return S},get R(){return R},evaluate,sim,buildTiles,get peers(){return peers}};
 
 function start(){
