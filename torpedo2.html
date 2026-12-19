@@ -91,6 +91,25 @@ main{max-width:980px;margin:0 auto;padding:14px 14px 40px}
 .legend .cell{width:18px;display:inline-grid}
 ol,ul{padding-left:20px;margin:0}
 @media(prefers-reduced-motion:no-preference){.cell{transition:background .15s}}
+#fx{position:fixed;inset:0;z-index:50;display:grid;place-items:center;overflow:hidden;cursor:pointer}
+#fx.win{background:radial-gradient(circle,#1f7a5c 0,#0b2f45cc 70%)}
+#fx.lose{background:radial-gradient(circle,#3a1d2a 0,#0b2f45e6 70%)}
+#fx .box{text-align:center;padding:20px}
+#fx svg.face{width:min(60vw,260px);height:auto;filter:drop-shadow(0 10px 30px #0008)}
+#fx h2{font-size:clamp(34px,10vw,56px);margin:10px 0 0;line-height:1.05}
+#fx p{margin:6px 0 0;color:var(--muted)}
+#fx i{position:absolute;top:-20px;width:10px;height:16px;border-radius:2px}
+#fx b.drop{position:absolute;top:-30px;width:3px;height:22px;border-radius:2px;background:#9fc3dd88}
+@media(prefers-reduced-motion:no-preference){
+#fx .box{animation:pop .5s cubic-bezier(.2,1.6,.4,1)}
+#fx.win svg.face{animation:bob 1s ease-in-out infinite alternate .5s}
+#fx.lose svg.face{animation:sink 3s ease-in forwards .6s}
+#fx i{animation:fall linear forwards}
+#fx b.drop{animation:fall linear infinite}}
+@keyframes pop{from{transform:scale(.2);opacity:0}}
+@keyframes bob{to{transform:translateY(-12px) rotate(4deg)}}
+@keyframes sink{to{transform:translateY(18px) rotate(-6deg)}}
+@keyframes fall{to{transform:translateY(110vh) rotate(720deg)}}
 [hidden]{display:none!important}
 </style>
 </head>
@@ -501,9 +520,25 @@ function soundFor(g){
     if(L.att!==S.role&&/x/.test(L.res)||L.att===S.role&&/x/.test(L.refl))buzz([120,60,200]);
   }
   soundFor.sunk=g.o.sunk.length+g.sunk.length;
-  if(g.over&&!sndOver){Snd.play(g.won?'win':'lose',1.2)}
+  if(g.over&&!sndOver){Snd.play(g.won?'win':'lose',1.2);setTimeout(()=>celebrate(g.won,esc(opp?opp.name:'Ellenfél')),900)}
   else if(g.myTurn&&!sndTurn&&g.last&&g.last.att!==S.role)Snd.play('turn',1);
   sndKey=key;sndTurn=g.myTurn;sndOver=!!g.over;
+}
+
+
+/* ---------- Jutalom a játék végén: 3 másodperces öröm- vagy bánatképernyő ---------- */
+function celebrate(won,oname){
+  const old=$('fx');if(old)old.parentNode.removeChild(old);
+  const d=document.createElement('div');d.id='fx';d.className=won?'win':'lose';
+  const face=won
+    ?`<svg class="face" viewBox="0 0 200 200"><circle cx="100" cy="100" r="92" fill="#ffd166" stroke="#e0a800" stroke-width="6"/><circle cx="68" cy="80" r="12" fill="#3a2a00"/><circle cx="132" cy="80" r="12" fill="#3a2a00"/><path d="M52 115 Q100 175 148 115" fill="#7a1f12" stroke="#3a2a00" stroke-width="6" stroke-linejoin="round"/><path d="M70 140 Q100 158 130 140" fill="#ff8a7a"/><circle cx="45" cy="112" r="12" fill="#ff9e7a" opacity=".6"/><circle cx="155" cy="112" r="12" fill="#ff9e7a" opacity=".6"/></svg>`
+    :`<svg class="face" viewBox="0 0 200 200"><circle cx="100" cy="100" r="92" fill="#9fc3dd" stroke="#5d8aa8" stroke-width="6"/><path d="M55 82 L82 70 M145 82 L118 70" stroke="#1d3446" stroke-width="6" stroke-linecap="round"/><circle cx="70" cy="92" r="10" fill="#1d3446"/><circle cx="130" cy="92" r="10" fill="#1d3446"/><path d="M60 150 Q100 112 140 150" fill="none" stroke="#1d3446" stroke-width="8" stroke-linecap="round"/><path d="M132 104 q8 16 0 24 q-8 -8 0 -24z" fill="#5ab4ff"/></svg>`;
+  let bits='';
+  if(won){const cols=['#ffd166','#ff5a3c','#5fd3a5','#f3f8fb','#5ab4ff'];for(let k=0;k<60;k++)bits+=`<i style="left:${Math.random()*100}%;background:${cols[k%5]};animation-duration:${1.6+Math.random()*1.6}s;animation-delay:${Math.random()*.6}s"></i>`}
+  else for(let k=0;k<40;k++)bits+=`<b class="drop" style="left:${Math.random()*100}%;animation-duration:${.7+Math.random()*.6}s;animation-delay:${Math.random()*1}s"></b>`;
+  d.innerHTML=bits+`<div class="box">${face}<h2>${won?'Győztél!':'Most nem sikerült'}</h2><p>${won?'Az összes ellenséges hajó a tenger fenekén.':`${oname} nyert. Jöhet a visszavágó!`}</p></div>`;
+  document.body.appendChild(d);
+  let t=null;const close=()=>{clearTimeout(t);if(d.parentNode)d.parentNode.removeChild(d)};t=setTimeout(close,3000);d.onclick=close;
 }
 
 /* ---------- Megjelenítés ---------- */
