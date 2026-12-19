@@ -22,9 +22,10 @@ button.on{background:var(--gold);color:#1d1a10}
 input{font-size:18px;min-height:48px;padding:10px 14px;border-radius:12px;border:2px solid var(--water2);background:var(--deep);color:var(--ink);width:100%}
 input.code{text-transform:uppercase;letter-spacing:.25em;font-weight:800;text-align:center}
 header{display:flex;align-items:center;gap:10px;padding:10px 14px;background:var(--deep)}
-header h1{font-size:22px;margin:0;font-weight:800;flex:1}
+header h1{font-size:22px;margin:0;font-weight:800;flex:1;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
 header .chip{background:var(--water);padding:4px 10px;border-radius:99px;font-weight:700;letter-spacing:.12em}
-header button{min-height:40px;padding:6px 12px;font-size:14px}
+header button{min-height:40px;padding:6px 10px;font-size:14px;flex:none}
+header .chip{flex:none}
 .dot{width:10px;height:10px;border-radius:50%;background:var(--muted);flex:none}
 .dot.on{background:var(--ok)}
 main{max-width:980px;margin:0 auto;padding:14px 14px 40px}
@@ -67,7 +68,6 @@ main{max-width:980px;margin:0 auto;padding:14px 14px 40px}
 .cell.boom::after{content:"";width:62%;height:62%;border-radius:50%;background:var(--mine);box-shadow:0 0 0 3px var(--gold)}
 .cell.shield{box-shadow:inset 0 0 0 3px var(--gold)}
 .cell.srev{background:var(--ship)!important;box-shadow:inset 0 0 0 3px #8aa1af}
-.cell.srev::after{content:"";width:30%;height:30%;border-radius:50%;background:#8aa1af}
 .cell.prev{outline:3px solid var(--gold);outline-offset:-3px;background:#3a6f2a!important}
 .cell.last{box-shadow:inset 0 0 0 3px var(--gold)}
 .ships{display:flex;flex-wrap:wrap;gap:8px;margin:12px 0}
@@ -99,6 +99,7 @@ ol,ul{padding-left:20px;margin:0}
   <h1>Torpedó</h1>
   <span class="dot" id="conn" hidden title="Kapcsolat"></span>
   <span class="chip" id="hcode" hidden></span>
+  <button class="ghost" id="snd" aria-pressed="true">Hang: be</button>
   <button class="ghost" id="leave" hidden>Kilépés</button>
 </header>
 <script>/* mqtt.js 5.18.0, MIT licenc */
@@ -461,6 +462,50 @@ function rematch(){
   changed();
 }
 
+
+/* ---------- Hangok: mind a böngészőben keletkezik, nincs szükség hangfájlra ---------- */
+const Snd={ctx:null,on:LS.get('tp:snd')!==false,
+  init(){if(!this.ctx){try{const A=window.AudioContext||window.webkitAudioContext;if(A)this.ctx=new A()}catch(e){}}if(this.ctx&&this.ctx.state==='suspended')this.ctx.resume().catch(()=>{})},
+  tone(f,d,{type='sine',vol=.18,at=0,to=null}={}){const c=this.ctx,t=c.currentTime+at,o=c.createOscillator(),g=c.createGain();o.type=type;o.frequency.setValueAtTime(f,t);if(to)o.frequency.exponentialRampToValueAtTime(to,t+d);g.gain.setValueAtTime(vol,t);g.gain.exponentialRampToValueAtTime(.001,t+d);o.connect(g).connect(c.destination);o.start(t);o.stop(t+d+.05)},
+  noise(d,{vol=.4,freq=800,at=0,to=null}={}){const c=this.ctx,t=c.currentTime+at,len=Math.floor(c.sampleRate*d),b=c.createBuffer(1,len,c.sampleRate),x=b.getChannelData(0);for(let i=0;i<len;i++)x[i]=Math.random()*2-1;
+    const src=c.createBufferSource(),f=c.createBiquadFilter(),g=c.createGain();src.buffer=b;f.type='lowpass';f.frequency.setValueAtTime(freq,t);if(to)f.frequency.exponentialRampToValueAtTime(to,t+d);g.gain.setValueAtTime(vol,t);g.gain.exponentialRampToValueAtTime(.001,t+d);src.connect(f).connect(g).connect(c.destination);src.start(t);src.stop(t+d)},
+  play(n,at=0){
+    if(!this.on||!this.ctx)return;
+    try{switch(n){
+      case'miss':this.noise(.5,{vol:.3,freq:1800,to:300,at});this.tone(320,.25,{vol:.08,to:120,at});break;
+      case'hit':this.noise(.7,{vol:.7,freq:900,to:80,at});this.tone(110,.6,{vol:.35,to:35,at});break;
+      case'sunk':this.noise(.7,{vol:.7,freq:900,to:80,at});this.tone(110,.6,{vol:.35,to:35,at});this.noise(1.1,{vol:.6,freq:500,to:60,at:at+.3});this.tone(220,.9,{type:'sawtooth',vol:.08,to:55,at:at+.3});break;
+      case'mine':this.tone(1200,.08,{type:'square',vol:.1,at});this.tone(1200,.08,{type:'square',vol:.1,at:at+.14});this.noise(.9,{vol:.8,freq:1200,to:60,at:at+.28});this.tone(80,.8,{vol:.4,to:30,at:at+.28});break;
+      case'shield':[880,1320,1760].forEach((f,i)=>this.tone(f,.6,{type:'triangle',vol:.1-i*.025,at}));break;
+      case'bomb':this.tone(1400,.45,{vol:.08,to:350,at});break;
+      case'turn':this.tone(660,.18,{type:'triangle',vol:.15,at});this.tone(990,.3,{type:'triangle',vol:.15,at:at+.15});break;
+      case'win':[523,659,784,1047].forEach((f,i)=>this.tone(f,i===3?.6:.2,{type:'triangle',vol:.15,at:at+i*.16}));break;
+      case'lose':[392,330,262].forEach((f,i)=>this.tone(f,i===2?.7:.3,{type:'triangle',vol:.13,at:at+i*.25}));break;
+      case'click':this.tone(600,.05,{type:'triangle',vol:.06,at});break;
+    }}catch(e){}
+  }
+};
+const buzz=ms=>{try{if(Snd.on&&navigator.vibrate)navigator.vibrate(ms)}catch(e){}};
+addEventListener('pointerdown',()=>Snd.init(),true);
+let sndKey=null,sndTurn=false,sndOver=false;
+function soundFor(g){
+  const L=g.last,key=S.g+'|'+S.mode+'|'+S.acts.length+'|'+g.o.acts.length+'|'+(L?L.res+L.refl:'')+'|'+(g.pending||'');
+  if(sndKey===null||!g.play){sndKey=key;sndTurn=g.myTurn;sndOver=!!g.over;return}
+  if(key!==sndKey&&L&&!g.pending){
+    const prevSunk=soundFor.sunk||0,sunkNow=g.o.sunk.length+g.sunk.length;
+    let at=0;if(L.w!=='s'){Snd.play('bomb');at=.4}
+    if(L.mc.length)Snd.play('mine',at);
+    else if(/x/.test(L.res))Snd.play(sunkNow>prevSunk?'sunk':'hit',at);
+    else if(/s/.test(L.res))Snd.play('shield',at);
+    else Snd.play('miss',at);
+    if(L.att!==S.role&&/x/.test(L.res)||L.att===S.role&&/x/.test(L.refl))buzz([120,60,200]);
+  }
+  soundFor.sunk=g.o.sunk.length+g.sunk.length;
+  if(g.over&&!sndOver){Snd.play(g.won?'win':'lose',1.2)}
+  else if(g.myTurn&&!sndTurn&&g.last&&g.last.att!==S.role)Snd.play('turn',1);
+  sndKey=key;sndTurn=g.myTurn;sndOver=!!g.over;
+}
+
 /* ---------- Megjelenítés ---------- */
 const heroSvg=`<svg viewBox="0 0 640 260" aria-hidden="true">
 <circle cx="560" cy="58" r="30" fill="#ffd166" opacity=".9"/>
@@ -605,7 +650,7 @@ function renderGame(){
     app.innerHTML=top+`<div class="status me">${oname} új játékot kezdett.</div><div class="row"><button class="main" id="accept">Jöhet a visszavágó!</button><button class="ghost" id="quit">Kilépés</button></div>`;
     $('accept').onclick=rematch;$('quit').onclick=leave;bindCopy();return;
   }
-  if(!g.play){renderSetup(top,oname);bindCopy();return}
+  if(!g.play){sndKey=null;renderSetup(top,oname);bindCopy();return}
   const sunkSet=new Set(o.sunk.flat()),near=nearOf(o.sunk);g.near=near;
   const mySunkSet=new Set(g.sunk.flat());
   const L=g.last,lastCells=new Set(L?[...L.cells]:[]);
@@ -631,6 +676,7 @@ function renderGame(){
   else if(g.pending)st='Lövés… várjuk az eredményt.';
   else if(g.myTurn){st=S.prev!==null&&S.w!=='s'?`Koppints még egyszer ugyanoda a ${WNAME[S.w].toLowerCase()} ledobásához!`:'Te jössz! Koppints az ellenfél vizére.';cls='me'}
   else st=`${oname} céloz…`;
+  soundFor(g);
   const note=describe(g,oname);
   const wbtn=w=>{const n=g.left[w];return`<button data-w="${w}" class="${S.w===w?'on':''}" ${w!=='s'&&!(n>0)||!g.myTurn?'disabled':''}>${WNAME[w]}${w==='s'?'':` (${Math.max(0,n)})`}</button>`};
   app.innerHTML=top+`<div class="status ${cls}">${st}</div>
@@ -660,6 +706,8 @@ function render(){
   if(inGame)renderGame();else renderHome();
 }
 $('leave').onclick=leave;
+const sndBtn=()=>{$('snd').textContent=Snd.on?'Hang: be':'Hang: ki';$('snd').setAttribute('aria-pressed',String(Snd.on))};
+$('snd').onclick=()=>{Snd.on=!Snd.on;LS.set('tp:snd',Snd.on);Snd.init();sndBtn();if(Snd.on)Snd.play('click')};sndBtn();
 if(/[?&]debug/.test(location.search))window.__tp=()=>({S,ai,opp,g:game()});
 
 /* ---------- Újratöltés utáni visszaállítás ---------- */
