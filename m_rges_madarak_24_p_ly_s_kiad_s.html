@@ -1,0 +1,2515 @@
+<!DOCTYPE html>
+<html lang="hu">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
+    <title>Mérges Madarak - Klasszikus Csúzli Játék (24 pálya)</title>
+    <!-- Matter.js 2D fizikai motor betöltése CDN-ről -->
+    <script src="https://cdnjs.cloudflare.com/ajax/libs/matter-js/0.19.0/matter.min.js"></script>
+    <style>
+        @import url('https://fonts.googleapis.com/css2?family=Fredoka:wght@500;600;700&display=swap');
+
+        * {
+            box-sizing: border-box;
+            user-select: none;
+            -webkit-user-select: none;
+            -webkit-touch-callout: none;
+        }
+
+        html, body {
+            margin: 0;
+            padding: 0;
+            width: 100%;
+            height: 100%;
+            overflow: hidden;
+            background-color: #1e293b;
+            font-family: 'Fredoka', 'Segoe UI', Tahoma, Geneva, Verdana, sans-serif;
+            touch-action: none;
+        }
+
+        #game-container {
+            position: relative;
+            width: 100vw;
+            height: 100vh;
+            display: flex;
+            flex-direction: column;
+            justify-content: center;
+            align-items: center;
+        }
+
+        canvas {
+            display: block;
+            width: 100%;
+            height: 100%;
+            cursor: grab;
+        }
+
+        canvas:active {
+            cursor: grabbing;
+        }
+
+        /* Felső HUD sáv */
+        .hud-top {
+            position: absolute;
+            top: 12px;
+            left: 12px;
+            right: 12px;
+            display: flex;
+            justify-content: space-between;
+            align-items: flex-start;
+            pointer-events: none;
+            z-index: 10;
+            gap: 8px;
+        }
+
+        .hud-group {
+            display: flex;
+            align-items: center;
+            gap: 8px;
+            flex-wrap: wrap;
+        }
+
+        .pill-card {
+            background: rgba(15, 23, 42, 0.78);
+            backdrop-filter: blur(6px);
+            color: #fff;
+            padding: 8px 14px;
+            border-radius: 999px;
+            border: 2px solid rgba(255, 255, 255, 0.25);
+            box-shadow: 0 4px 12px rgba(0, 0, 0, 0.25);
+            font-size: 15px;
+            font-weight: 600;
+            display: flex;
+            align-items: center;
+            gap: 6px;
+            pointer-events: auto;
+        }
+
+        .pill-card span.highlight {
+            color: #facc15;
+            font-size: 17px;
+            font-weight: 700;
+        }
+
+        /* Gombok */
+        .btn {
+            pointer-events: auto;
+            border: none;
+            border-radius: 999px;
+            padding: 9px 15px;
+            font-family: inherit;
+            font-size: 14px;
+            font-weight: 700;
+            color: white;
+            cursor: pointer;
+            display: inline-flex;
+            align-items: center;
+            justify-content: center;
+            gap: 6px;
+            transition: transform 0.12s ease, filter 0.12s ease, box-shadow 0.12s ease;
+            box-shadow: 0 4px 0 rgba(0, 0, 0, 0.35), 0 6px 12px rgba(0, 0, 0, 0.25);
+            border: 2px solid rgba(255, 255, 255, 0.35);
+        }
+
+        .btn:hover {
+            filter: brightness(1.08);
+            transform: translateY(-1px);
+        }
+
+        .btn:active {
+            transform: translateY(3px);
+            box-shadow: 0 1px 0 rgba(0, 0, 0, 0.35);
+        }
+
+        .btn-blue {
+            background: linear-gradient(180deg, #38bdf8 0%, #0284c7 100%);
+        }
+
+        .btn-purple {
+            background: linear-gradient(180deg, #a78bfa 0%, #7c3aed 100%);
+        }
+
+        .btn-amber {
+            background: linear-gradient(180deg, #fbbf24 0%, #d97706 100%);
+            color: #1e1b18;
+        }
+
+        .btn-green {
+            background: linear-gradient(180deg, #4ade80 0%, #16a34a 100%);
+            font-size: 17px;
+            padding: 12px 24px;
+        }
+
+        .btn-red {
+            background: linear-gradient(180deg, #f87171 0%, #dc2626 100%);
+        }
+
+        .btn-icon {
+            width: 42px;
+            height: 42px;
+            padding: 0;
+            font-size: 18px;
+        }
+
+        /* Alsó tipp és madár képesség kijelző */
+        .hud-bottom {
+            position: absolute;
+            bottom: 14px;
+            left: 50%;
+            transform: translateX(-50%);
+            pointer-events: none;
+            z-index: 10;
+            display: flex;
+            flex-direction: column;
+            align-items: center;
+            gap: 6px;
+            width: 92%;
+            max-width: 540px;
+        }
+
+        .ability-banner {
+            background: rgba(15, 23, 42, 0.82);
+            color: #fef08a;
+            padding: 6px 16px;
+            border-radius: 999px;
+            font-size: 13px;
+            font-weight: 600;
+            border: 1.5px solid rgba(250, 204, 21, 0.45);
+            text-align: center;
+            box-shadow: 0 4px 10px rgba(0,0,0,0.3);
+            transition: opacity 0.25s ease, transform 0.25s ease;
+        }
+
+        /* Modális ablak (Pálya vége / Útmutató / Pályaválasztó) */
+        .modal-overlay {
+            position: absolute;
+            inset: 0;
+            background: rgba(15, 23, 42, 0.72);
+            backdrop-filter: blur(5px);
+            display: flex;
+            justify-content: center;
+            align-items: center;
+            z-index: 30;
+            padding: 16px;
+            opacity: 0;
+            pointer-events: none;
+            transition: opacity 0.25s ease;
+        }
+
+        .modal-overlay.active {
+            opacity: 1;
+            pointer-events: auto;
+        }
+
+        .modal-box {
+            background: linear-gradient(180deg, #fffbeb 0%, #fef3c7 100%);
+            border: 4px solid #b45309;
+            border-radius: 28px;
+            padding: 24px 22px;
+            max-width: 480px;
+            width: 100%;
+            max-height: 90vh;
+            overflow-y: auto;
+            text-align: center;
+            box-shadow: 0 20px 40px rgba(0, 0, 0, 0.45);
+            transform: scale(0.9);
+            transition: transform 0.25s cubic-bezier(0.34, 1.56, 0.64, 1);
+            color: #451a03;
+        }
+
+        .modal-overlay.active .modal-box {
+            transform: scale(1);
+        }
+
+        .modal-title {
+            font-size: 28px;
+            font-weight: 700;
+            margin: 0 0 8px 0;
+            color: #9a3412;
+            text-shadow: 0 2px 0 rgba(255,255,255,0.8);
+        }
+
+        .modal-subtitle {
+            font-size: 15px;
+            margin: 0 0 16px 0;
+            color: #78350f;
+            line-height: 1.45;
+        }
+
+        .stars-row {
+            display: flex;
+            justify-content: center;
+            gap: 12px;
+            margin: 12px 0 20px 0;
+            font-size: 40px;
+        }
+
+        .star {
+            filter: grayscale(1) opacity(0.3);
+            transition: transform 0.3s ease, filter 0.3s ease;
+        }
+
+        .star.earned {
+            filter: none;
+            transform: scale(1.12);
+        }
+
+        .modal-actions {
+            display: flex;
+            justify-content: center;
+            gap: 12px;
+            flex-wrap: wrap;
+        }
+
+        .bird-legend {
+            display: flex;
+            flex-direction: column;
+            gap: 8px;
+            text-align: left;
+            background: rgba(255, 255, 255, 0.7);
+            padding: 12px;
+            border-radius: 16px;
+            margin-bottom: 18px;
+            font-size: 14px;
+            border: 1.5px solid #fcd34d;
+        }
+
+        .legend-item {
+            display: flex;
+            align-items: center;
+            gap: 10px;
+        }
+
+        .dot-icon {
+            width: 22px;
+            height: 22px;
+            border-radius: 50%;
+            flex-shrink: 0;
+            border: 2px solid #1e293b;
+        }
+
+        /* Pályaválasztó rács */
+        .level-grid {
+            display: grid;
+            grid-template-columns: repeat(4, 1fr);
+            gap: 10px;
+            margin-bottom: 18px;
+            max-height: 52vh;
+            overflow-y: auto;
+            padding: 4px;
+        }
+
+        .level-tile {
+            background: linear-gradient(180deg, #fde68a 0%, #f59e0b 100%);
+            border: 2.5px solid #92400e;
+            border-radius: 16px;
+            padding: 10px 6px;
+            font-family: inherit;
+            font-size: 18px;
+            font-weight: 700;
+            color: #451a03;
+            cursor: pointer;
+            display: flex;
+            flex-direction: column;
+            align-items: center;
+            justify-content: center;
+            gap: 2px;
+            box-shadow: 0 4px 0 rgba(120, 53, 15, 0.65);
+            transition: transform 0.1s ease, filter 0.1s ease;
+        }
+
+        .level-tile:hover {
+            filter: brightness(1.07);
+            transform: translateY(-2px);
+        }
+
+        .level-tile:active {
+            transform: translateY(2px);
+            box-shadow: 0 1px 0 rgba(120, 53, 15, 0.65);
+        }
+
+        .level-tile.current {
+            background: linear-gradient(180deg, #4ade80 0%, #16a34a 100%);
+            border-color: #14532d;
+            color: #ffffff;
+            box-shadow: 0 4px 0 rgba(20, 83, 45, 0.8);
+        }
+
+        .level-tile .tile-stars {
+            font-size: 11px;
+            letter-spacing: 1px;
+            min-height: 14px;
+        }
+
+        @media (max-width: 600px) {
+            .pill-card {
+                padding: 6px 10px;
+                font-size: 13px;
+            }
+            .pill-card span.highlight {
+                font-size: 15px;
+            }
+            .btn {
+                padding: 7px 11px;
+                font-size: 13px;
+            }
+            .btn-icon {
+                width: 36px;
+                height: 36px;
+                font-size: 16px;
+            }
+            .modal-title {
+                font-size: 24px;
+            }
+            .level-grid {
+                grid-template-columns: repeat(3, 1fr);
+                gap: 8px;
+            }
+        }
+    </style>
+</head>
+<body>
+
+<div id="game-container">
+    <!-- Felső vezérlő és pontszám sáv -->
+    <div class="hud-top">
+        <div class="hud-group">
+            <div class="pill-card">
+                <span>Pálya:</span>
+                <span class="highlight" id="level-display">1 / 24</span>
+            </div>
+            <div class="pill-card">
+                <span>Pontszám:</span>
+                <span class="highlight" id="score-display">0</span>
+            </div>
+            <div class="pill-card">
+                <span>Malacok:</span>
+                <span class="highlight" id="pigs-display">0</span>
+            </div>
+        </div>
+
+        <div class="hud-group">
+            <button class="btn btn-purple" id="btn-levels" title="Pályaválasztó megnyitása">
+                🗺️ Pályák
+            </button>
+            <button class="btn btn-amber" id="btn-camera" title="Kamera váltása az erőd és a csúzli között">
+                🔭 Erőd nézet
+            </button>
+            <button class="btn btn-blue" id="btn-restart" title="Aktuális pálya újrakezdése">
+                🔄 Újrakezdés
+            </button>
+            <button class="btn btn-blue btn-icon" id="btn-sound" title="Hang ki/be">
+                🔊
+            </button>
+            <button class="btn btn-blue btn-icon" id="btn-help" title="Súgó">
+                ❓
+            </button>
+        </div>
+    </div>
+
+    <!-- Játéktér Canvas -->
+    <canvas id="game-canvas"></canvas>
+
+    <!-- Alsó információs sáv -->
+    <div class="hud-bottom">
+        <div class="ability-banner" id="ability-tip">
+            Húzd hátra a csúzlit a madárral, célozz, majd engedd el!
+        </div>
+    </div>
+
+    <!-- Pálya vége / Üdvözlő / Pályaválasztó ablak -->
+    <div class="modal-overlay" id="modal-overlay">
+        <div class="modal-box">
+            <h2 class="modal-title" id="modal-title">Győzelem!</h2>
+            <p class="modal-subtitle" id="modal-subtitle">Minden zöld malacot legyőztél!</p>
+            
+            <div class="stars-row" id="stars-row">
+                <span class="star" id="star-1">⭐</span>
+                <span class="star" id="star-2">⭐</span>
+                <span class="star" id="star-3">⭐</span>
+            </div>
+
+            <div id="help-content" style="display: none;">
+                <div class="bird-legend">
+                    <div class="legend-item">
+                        <span class="dot-icon" style="background: #ef4444;"></span>
+                        <div><strong>Piros Madár:</strong> Klasszikus harcos, kiegyensúlyozott ütőerő.</div>
+                    </div>
+                    <div class="legend-item">
+                        <span class="dot-icon" style="background: #facc15;"></span>
+                        <div><strong>Sárga Villám:</strong> Koppints repülés közben a szupergyorsításhoz!</div>
+                    </div>
+                    <div class="legend-item">
+                        <span class="dot-icon" style="background: #38bdf8;"></span>
+                        <div><strong>Kék Osztódó:</strong> Koppints repülés közben, és 3 madárrá válik szét!</div>
+                    </div>
+                    <div class="legend-item">
+                        <span class="dot-icon" style="background: #1e293b;"></span>
+                        <div><strong>Fekete Bomba:</strong> Koppints repülés közben a hatalmas robbanáshoz!</div>
+                    </div>
+                </div>
+            </div>
+
+            <div id="level-select-content" style="display: none;">
+                <div class="level-grid" id="level-grid"></div>
+            </div>
+
+            <div class="modal-actions" id="modal-actions">
+                <button class="btn btn-amber" id="modal-btn-restart">🔄 Újra</button>
+                <button class="btn btn-green" id="modal-btn-next">Következő pálya ➡️</button>
+            </div>
+        </div>
+    </div>
+</div>
+
+<script>
+/**
+ * MÉRGES MADARAK - Teljes értékű 2D fizikai csúzlis játék (24 pálya)
+ * Matter.js + HTML5 Canvas + Web Audio API szintetizált hangeffektek
+ */
+window.onload = function () {
+    // --- MATTER.JS MODULOK ---
+    const { Engine, World, Bodies, Body, Events, Composite, Vector } = Matter;
+
+    // --- CANVAS ÉS KONTEXTUS ---
+    const canvas = document.getElementById('game-canvas');
+    const ctx = canvas.getContext('2d');
+
+    // --- UI ELEMEK ---
+    const levelDisplay = document.getElementById('level-display');
+    const scoreDisplay = document.getElementById('score-display');
+    const pigsDisplay = document.getElementById('pigs-display');
+    const abilityTip = document.getElementById('ability-tip');
+    const btnLevels = document.getElementById('btn-levels');
+    const btnCamera = document.getElementById('btn-camera');
+    const btnRestart = document.getElementById('btn-restart');
+    const btnSound = document.getElementById('btn-sound');
+    const btnHelp = document.getElementById('btn-help');
+
+    const modalOverlay = document.getElementById('modal-overlay');
+    const modalTitle = document.getElementById('modal-title');
+    const modalSubtitle = document.getElementById('modal-subtitle');
+    const starsRow = document.getElementById('stars-row');
+    const helpContent = document.getElementById('help-content');
+    const levelSelectContent = document.getElementById('level-select-content');
+    const levelGrid = document.getElementById('level-grid');
+    const modalActions = document.getElementById('modal-actions');
+    const modalBtnRestart = document.getElementById('modal-btn-restart');
+    const modalBtnNext = document.getElementById('modal-btn-next');
+
+    // --- HANG RENDSZER (Web Audio API - külső fájl nélkül) ---
+    let soundEnabled = true;
+    let audioCtx = null;
+
+    function initAudio() {
+        if (!audioCtx) {
+            const AudioContext = window.AudioContext || window.webkitAudioContext;
+            if (AudioContext) {
+                audioCtx = new AudioContext();
+            }
+        }
+        if (audioCtx && audioCtx.state === 'suspended') {
+            audioCtx.resume();
+        }
+    }
+
+    function playSound(type) {
+        if (!soundEnabled) return;
+        initAudio();
+        if (!audioCtx) return;
+
+        const now = audioCtx.currentTime;
+        const osc = audioCtx.createOscillator();
+        const gain = audioCtx.createGain();
+        osc.connect(gain);
+        gain.connect(audioCtx.destination);
+
+        try {
+            if (type === 'stretch') {
+                osc.type = 'triangle';
+                osc.frequency.setValueAtTime(140, now);
+                osc.frequency.exponentialRampToValueAtTime(210, now + 0.08);
+                gain.gain.setValueAtTime(0.08, now);
+                gain.gain.exponentialRampToValueAtTime(0.001, now + 0.08);
+                osc.start(now);
+                osc.stop(now + 0.08);
+            } else if (type === 'launch') {
+                osc.type = 'sawtooth';
+                osc.frequency.setValueAtTime(280, now);
+                osc.frequency.exponentialRampToValueAtTime(95, now + 0.25);
+                gain.gain.setValueAtTime(0.18, now);
+                gain.gain.exponentialRampToValueAtTime(0.001, now + 0.25);
+                osc.start(now);
+                osc.stop(now + 0.25);
+            } else if (type === 'ability') {
+                osc.type = 'sine';
+                osc.frequency.setValueAtTime(420, now);
+                osc.frequency.exponentialRampToValueAtTime(880, now + 0.18);
+                gain.gain.setValueAtTime(0.2, now);
+                gain.gain.exponentialRampToValueAtTime(0.001, now + 0.18);
+                osc.start(now);
+                osc.stop(now + 0.18);
+            } else if (type === 'explosion') {
+                osc.type = 'sawtooth';
+                osc.frequency.setValueAtTime(110, now);
+                osc.frequency.exponentialRampToValueAtTime(28, now + 0.45);
+                gain.gain.setValueAtTime(0.35, now);
+                gain.gain.exponentialRampToValueAtTime(0.001, now + 0.45);
+                osc.start(now);
+                osc.stop(now + 0.45);
+            } else if (type === 'glass') {
+                osc.type = 'sine';
+                osc.frequency.setValueAtTime(1200, now);
+                osc.frequency.exponentialRampToValueAtTime(2400, now + 0.09);
+                gain.gain.setValueAtTime(0.14, now);
+                gain.gain.exponentialRampToValueAtTime(0.001, now + 0.09);
+                osc.start(now);
+                osc.stop(now + 0.09);
+            } else if (type === 'wood') {
+                osc.type = 'square';
+                osc.frequency.setValueAtTime(180, now);
+                osc.frequency.exponentialRampToValueAtTime(75, now + 0.11);
+                gain.gain.setValueAtTime(0.14, now);
+                gain.gain.exponentialRampToValueAtTime(0.001, now + 0.11);
+                osc.start(now);
+                osc.stop(now + 0.11);
+            } else if (type === 'stone') {
+                osc.type = 'triangle';
+                osc.frequency.setValueAtTime(120, now);
+                osc.frequency.exponentialRampToValueAtTime(55, now + 0.14);
+                gain.gain.setValueAtTime(0.18, now);
+                gain.gain.exponentialRampToValueAtTime(0.001, now + 0.14);
+                osc.start(now);
+                osc.stop(now + 0.14);
+            } else if (type === 'pig') {
+                osc.type = 'sine';
+                osc.frequency.setValueAtTime(320, now);
+                osc.frequency.exponentialRampToValueAtTime(640, now + 0.12);
+                osc.frequency.exponentialRampToValueAtTime(220, now + 0.25);
+                gain.gain.setValueAtTime(0.22, now);
+                gain.gain.exponentialRampToValueAtTime(0.001, now + 0.25);
+                osc.start(now);
+                osc.stop(now + 0.25);
+            } else if (type === 'win') {
+                const notes = [523.25, 659.25, 783.99, 1046.50];
+                notes.forEach((freq, i) => {
+                    const o = audioCtx.createOscillator();
+                    const g = audioCtx.createGain();
+                    o.type = 'triangle';
+                    o.connect(g);
+                    g.connect(audioCtx.destination);
+                    o.frequency.setValueAtTime(freq, now + i * 0.11);
+                    g.gain.setValueAtTime(0.18, now + i * 0.11);
+                    g.gain.exponentialRampToValueAtTime(0.001, now + i * 0.11 + 0.25);
+                    o.start(now + i * 0.11);
+                    o.stop(now + i * 0.11 + 0.25);
+                });
+            } else if (type === 'lose') {
+                const notes = [392.00, 349.23, 311.13, 261.63];
+                notes.forEach((freq, i) => {
+                    const o = audioCtx.createOscillator();
+                    const g = audioCtx.createGain();
+                    o.type = 'sawtooth';
+                    o.connect(g);
+                    g.connect(audioCtx.destination);
+                    o.frequency.setValueAtTime(freq, now + i * 0.15);
+                    g.gain.setValueAtTime(0.13, now + i * 0.15);
+                    g.gain.exponentialRampToValueAtTime(0.001, now + i * 0.15 + 0.28);
+                    o.start(now + i * 0.15);
+                    o.stop(now + i * 0.15 + 0.28);
+                });
+            }
+        } catch (e) {
+            // Audio hiba figyelmen kívül hagyása
+        }
+    }
+
+    // --- VILÁG KOORDINÁTÁK ÉS KAMERA ---
+    const WORLD_HEIGHT = 720;
+    const WORLD_WIDTH = 1650;
+    const GROUND_Y = 635;
+    const SLING_ANCHOR = { x: 260, y: 495 };
+    const MAX_SLING_PULL = 115;
+    const LAUNCH_MULTIPLIER = 0.215;
+
+    let camera = {
+        x: 0,
+        targetX: 0,
+        scale: 1,
+        viewWidth: 1280,
+        manualPeek: false,
+        panDragging: false,
+        panStartX: 0,
+        panCamStart: 0
+    };
+
+    // --- JÁTÉK ÁLLAPOT ---
+    let engine, world;
+    let currentLevelIndex = 0;
+    let score = 0;
+    let levelStartScore = 0;
+    let levelStars = {}; // Elért csillagok mentése pályánként
+    let gameState = 'AIMING'; // 'AIMING', 'DRAGGING', 'FLYING', 'SETTLING', 'LEVEL_OVER'
+    let isDraggingSling = false;
+    let activeBird = null;
+    let birdQueue = [];
+    let allBirdsInWorld = [];
+    let blocks = [];
+    let pigs = [];
+    let particles = [];
+    let floatingTexts = [];
+    let flightTrail = [];
+    let settleTimer = 0;
+    let lastStretchSoundTime = 0;
+
+    // Dekoratív felhők
+    const clouds = [
+        { x: 180, y: 110, scale: 1.0, speed: 0.15 },
+        { x: 540, y: 80, scale: 0.8, speed: 0.1 },
+        { x: 920, y: 130, scale: 1.15, speed: 0.18 },
+        { x: 1340, y: 95, scale: 0.9, speed: 0.12 }
+    ];
+
+    // --- MADÁR TÍPUSOK DEFINÍCIÓJA ---
+    const BIRD_TYPES = {
+        red: {
+            name: 'Piros Madár',
+            radius: 21,
+            density: 0.0045,
+            color: '#ef4444',
+            belly: '#fca5a5',
+            tip: 'Piros Madár: Húzd hátra a csúzlit és lőj!',
+            hasAbility: false
+        },
+        yellow: {
+            name: 'Sárga Villám',
+            radius: 20,
+            density: 0.0042,
+            color: '#facc15',
+            belly: '#fef08a',
+            tip: 'Sárga Villám: Koppints repülés közben a turbó gyorsításhoz!',
+            hasAbility: true
+        },
+        blue: {
+            name: 'Kék Osztódó',
+            radius: 17,
+            density: 0.004,
+            color: '#38bdf8',
+            belly: '#bae6fd',
+            tip: 'Kék Osztódó: Koppints repülés közben, és 3 madárrá válik!',
+            hasAbility: true
+        },
+        black: {
+            name: 'Fekete Bomba',
+            radius: 24,
+            density: 0.0065,
+            color: '#1e293b',
+            belly: '#475569',
+            tip: 'Fekete Bomba: Koppints repülés közben a robbantáshoz!',
+            hasAbility: true
+        }
+    };
+
+    // --- ANYAG TÍPUSOK DEFINÍCIÓJA ---
+    const MATERIALS = {
+        glass: {
+            name: 'Üveg',
+            maxHp: 45,
+            density: 0.0014,
+            restitution: 0.25,
+            friction: 0.3,
+            color: 'rgba(165, 243, 252, 0.72)',
+            border: '#06b6d4',
+            points: 120
+        },
+        wood: {
+            name: 'Fa',
+            maxHp: 95,
+            density: 0.0024,
+            restitution: 0.15,
+            friction: 0.65,
+            color: '#d97706',
+            border: '#78350f',
+            points: 180
+        },
+        stone: {
+            name: 'Kő',
+            maxHp: 190,
+            density: 0.0048,
+            restitution: 0.1,
+            friction: 0.85,
+            color: '#94a3b8',
+            border: '#334155',
+            points: 250
+        }
+    };
+
+    // --- 24 PÁLYA TERVRAJZA ---
+    const LEVELS = [
+        {
+            name: '1. Pálya: Az első fakunyhó',
+            birds: ['red', 'red', 'yellow'],
+            starThresholds: [2500, 3800, 4800],
+            blocks: [
+                { x: 960, y: 565, w: 22, h: 120, mat: 'wood' },
+                { x: 1100, y: 565, w: 22, h: 120, mat: 'wood' },
+                { x: 1030, y: 494, w: 180, h: 22, mat: 'wood' },
+                { x: 895, y: 585, w: 20, h: 80, mat: 'glass' },
+                { x: 1030, y: 465, w: 70, h: 35, mat: 'glass' }
+            ],
+            pigs: [
+                { x: 1030, y: 600, r: 24, hp: 55 }
+            ]
+        },
+        {
+            name: '2. Pálya: Üveg és Kő Torony',
+            birds: ['red', 'yellow', 'blue', 'red'],
+            starThresholds: [4200, 6200, 7600],
+            blocks: [
+                { x: 940, y: 575, w: 26, h: 100, mat: 'stone' },
+                { x: 1080, y: 575, w: 26, h: 100, mat: 'stone' },
+                { x: 1220, y: 575, w: 26, h: 100, mat: 'stone' },
+                { x: 1010, y: 514, w: 165, h: 20, mat: 'wood' },
+                { x: 1150, y: 514, w: 165, h: 20, mat: 'wood' },
+                { x: 980, y: 454, w: 20, h: 100, mat: 'glass' },
+                { x: 1180, y: 454, w: 20, h: 100, mat: 'glass' },
+                { x: 1080, y: 394, w: 230, h: 20, mat: 'glass' }
+            ],
+            pigs: [
+                { x: 1010, y: 600, r: 23, hp: 60 },
+                { x: 1150, y: 600, r: 23, hp: 60 },
+                { x: 1080, y: 480, r: 25, hp: 65 }
+            ]
+        },
+        {
+            name: '3. Pálya: A Nagy Piramis',
+            birds: ['yellow', 'blue', 'black', 'red'],
+            starThresholds: [5800, 8200, 10200],
+            blocks: [
+                { x: 900, y: 580, w: 24, h: 90, mat: 'wood' },
+                { x: 1020, y: 580, w: 24, h: 90, mat: 'stone' },
+                { x: 1140, y: 580, w: 24, h: 90, mat: 'stone' },
+                { x: 1260, y: 580, w: 24, h: 90, mat: 'wood' },
+                { x: 960, y: 524, w: 145, h: 20, mat: 'wood' },
+                { x: 1080, y: 524, w: 145, h: 20, mat: 'stone' },
+                { x: 1200, y: 524, w: 145, h: 20, mat: 'wood' },
+                { x: 970, y: 469, w: 20, h: 90, mat: 'glass' },
+                { x: 1080, y: 469, w: 22, h: 90, mat: 'wood' },
+                { x: 1190, y: 469, w: 20, h: 90, mat: 'glass' },
+                { x: 1080, y: 414, w: 250, h: 20, mat: 'wood' },
+                { x: 1040, y: 364, w: 20, h: 80, mat: 'glass' },
+                { x: 1120, y: 364, w: 20, h: 80, mat: 'glass' },
+                { x: 1080, y: 314, w: 120, h: 20, mat: 'glass' }
+            ],
+            pigs: [
+                { x: 960, y: 602, r: 22, hp: 55 },
+                { x: 1200, y: 602, r: 22, hp: 55 },
+                { x: 1025, y: 490, r: 23, hp: 60 },
+                { x: 1135, y: 490, r: 23, hp: 60 },
+                { x: 1080, y: 380, r: 26, hp: 70 }
+            ]
+        },
+        {
+            name: '4. Pálya: A Malackirály Erődje',
+            birds: ['black', 'yellow', 'blue', 'black', 'red'],
+            starThresholds: [7500, 10500, 13000],
+            blocks: [
+                { x: 860, y: 575, w: 28, h: 100, mat: 'stone' },
+                { x: 970, y: 575, w: 28, h: 100, mat: 'stone' },
+                { x: 915, y: 514, w: 145, h: 22, mat: 'stone' },
+                { x: 915, y: 475, w: 60, h: 55, mat: 'glass' },
+                { x: 1055, y: 565, w: 24, h: 120, mat: 'wood' },
+                { x: 1140, y: 565, w: 28, h: 120, mat: 'stone' },
+                { x: 1320, y: 565, w: 28, h: 120, mat: 'stone' },
+                { x: 1230, y: 494, w: 220, h: 22, mat: 'stone' },
+                { x: 1165, y: 433, w: 22, h: 100, mat: 'wood' },
+                { x: 1295, y: 433, w: 22, h: 100, mat: 'wood' },
+                { x: 1230, y: 372, w: 170, h: 20, mat: 'wood' },
+                { x: 1230, y: 332, w: 70, h: 60, mat: 'glass' }
+            ],
+            pigs: [
+                { x: 915, y: 600, r: 23, hp: 65 },
+                { x: 1012, y: 602, r: 21, hp: 55 },
+                { x: 1230, y: 595, r: 30, hp: 95 },
+                { x: 1230, y: 460, r: 23, hp: 65 }
+            ]
+        },
+        {
+            name: '5. Pálya: Üvegházak',
+            birds: ['blue', 'blue', 'yellow', 'red'],
+            starThresholds: [4000, 5800, 7200],
+            blocks: [
+                { x: 910, y: 575, w: 18, h: 100, mat: 'glass' },
+                { x: 1010, y: 575, w: 18, h: 100, mat: 'glass' },
+                { x: 960, y: 515, w: 125, h: 18, mat: 'glass' },
+                { x: 1110, y: 575, w: 18, h: 100, mat: 'glass' },
+                { x: 1210, y: 575, w: 18, h: 100, mat: 'glass' },
+                { x: 1160, y: 515, w: 125, h: 18, mat: 'glass' },
+                { x: 1060, y: 455, w: 18, h: 100, mat: 'glass' },
+                { x: 1060, y: 395, w: 160, h: 18, mat: 'wood' }
+            ],
+            pigs: [
+                { x: 960, y: 602, r: 22, hp: 50 },
+                { x: 1160, y: 602, r: 22, hp: 50 },
+                { x: 1060, y: 360, r: 22, hp: 50 }
+            ]
+        },
+        {
+            name: '6. Pálya: Fahíd',
+            birds: ['yellow', 'red', 'black', 'red'],
+            starThresholds: [4500, 6500, 8200],
+            blocks: [
+                { x: 900, y: 570, w: 26, h: 110, mat: 'stone' },
+                { x: 1080, y: 570, w: 26, h: 110, mat: 'stone' },
+                { x: 1260, y: 570, w: 26, h: 110, mat: 'stone' },
+                { x: 990, y: 504, w: 205, h: 20, mat: 'wood' },
+                { x: 1170, y: 504, w: 205, h: 20, mat: 'wood' },
+                { x: 990, y: 454, w: 22, h: 80, mat: 'wood' },
+                { x: 1170, y: 454, w: 22, h: 80, mat: 'wood' },
+                { x: 1080, y: 404, w: 220, h: 20, mat: 'glass' }
+            ],
+            pigs: [
+                { x: 990, y: 602, r: 23, hp: 55 },
+                { x: 1170, y: 602, r: 23, hp: 55 },
+                { x: 1080, y: 472, r: 24, hp: 60 }
+            ]
+        },
+        {
+            name: '7. Pálya: Két Torony',
+            birds: ['yellow', 'black', 'blue', 'red'],
+            starThresholds: [5000, 7200, 9000],
+            blocks: [
+                { x: 910, y: 570, w: 22, h: 110, mat: 'wood' },
+                { x: 990, y: 570, w: 22, h: 110, mat: 'wood' },
+                { x: 950, y: 505, w: 110, h: 20, mat: 'wood' },
+                { x: 910, y: 445, w: 20, h: 100, mat: 'glass' },
+                { x: 990, y: 445, w: 20, h: 100, mat: 'glass' },
+                { x: 950, y: 385, w: 110, h: 18, mat: 'glass' },
+
+                { x: 1190, y: 570, w: 22, h: 110, mat: 'stone' },
+                { x: 1270, y: 570, w: 22, h: 110, mat: 'stone' },
+                { x: 1230, y: 505, w: 110, h: 20, mat: 'stone' },
+                { x: 1190, y: 445, w: 20, h: 100, mat: 'wood' },
+                { x: 1270, y: 445, w: 20, h: 100, mat: 'wood' },
+                { x: 1230, y: 385, w: 110, h: 18, mat: 'wood' }
+            ],
+            pigs: [
+                { x: 950, y: 602, r: 22, hp: 55 },
+                { x: 950, y: 472, r: 22, hp: 55 },
+                { x: 1230, y: 602, r: 22, hp: 60 },
+                { x: 1230, y: 472, r: 22, hp: 60 }
+            ]
+        },
+        {
+            name: '8. Pálya: Dominó Sor',
+            birds: ['yellow', 'yellow', 'red', 'blue'],
+            starThresholds: [4600, 6800, 8600],
+            blocks: [
+                { x: 860, y: 560, w: 20, h: 130, mat: 'wood' },
+                { x: 935, y: 560, w: 20, h: 130, mat: 'wood' },
+                { x: 1010, y: 560, w: 20, h: 130, mat: 'wood' },
+                { x: 1085, y: 560, w: 20, h: 130, mat: 'wood' },
+                { x: 1160, y: 560, w: 20, h: 130, mat: 'wood' },
+                { x: 1235, y: 560, w: 20, h: 130, mat: 'stone' },
+                { x: 1295, y: 585, w: 60, h: 80, mat: 'glass' }
+            ],
+            pigs: [
+                { x: 897, y: 605, r: 20, hp: 45 },
+                { x: 1047, y: 605, r: 20, hp: 45 },
+                { x: 1197, y: 605, r: 20, hp: 45 },
+                { x: 1295, y: 520, r: 24, hp: 60 }
+            ]
+        },
+        {
+            name: '9. Pálya: A Kőbunker',
+            birds: ['black', 'black', 'yellow', 'red'],
+            starThresholds: [5200, 7400, 9400],
+            blocks: [
+                { x: 980, y: 575, w: 30, h: 100, mat: 'stone' },
+                { x: 1160, y: 575, w: 30, h: 100, mat: 'stone' },
+                { x: 1070, y: 514, w: 220, h: 24, mat: 'stone' },
+                { x: 1010, y: 452, w: 26, h: 100, mat: 'stone' },
+                { x: 1130, y: 452, w: 26, h: 100, mat: 'stone' },
+                { x: 1070, y: 392, w: 160, h: 22, mat: 'stone' },
+                { x: 910, y: 585, w: 24, h: 80, mat: 'glass' }
+            ],
+            pigs: [
+                { x: 1040, y: 600, r: 22, hp: 65 },
+                { x: 1100, y: 600, r: 22, hp: 65 },
+                { x: 1070, y: 480, r: 24, hp: 70 }
+            ]
+        },
+        {
+            name: '10. Pálya: Az Üvegpavilon',
+            birds: ['blue', 'blue', 'blue', 'yellow'],
+            starThresholds: [5500, 7800, 9800],
+            blocks: [
+                { x: 920, y: 575, w: 18, h: 100, mat: 'glass' },
+                { x: 1020, y: 575, w: 18, h: 100, mat: 'glass' },
+                { x: 1120, y: 575, w: 18, h: 100, mat: 'glass' },
+                { x: 1220, y: 575, w: 18, h: 100, mat: 'glass' },
+                { x: 970, y: 515, w: 120, h: 18, mat: 'glass' },
+                { x: 1070, y: 515, w: 120, h: 18, mat: 'glass' },
+                { x: 1170, y: 515, w: 120, h: 18, mat: 'glass' },
+                { x: 970, y: 455, w: 18, h: 100, mat: 'glass' },
+                { x: 1070, y: 455, w: 18, h: 100, mat: 'glass' },
+                { x: 1170, y: 455, w: 18, h: 100, mat: 'glass' },
+                { x: 1070, y: 395, w: 230, h: 18, mat: 'glass' },
+                { x: 1070, y: 345, w: 90, h: 80, mat: 'glass' }
+            ],
+            pigs: [
+                { x: 970, y: 602, r: 21, hp: 50 },
+                { x: 1070, y: 602, r: 21, hp: 50 },
+                { x: 1170, y: 602, r: 21, hp: 50 },
+                { x: 1020, y: 482, r: 21, hp: 50 },
+                { x: 1120, y: 482, r: 21, hp: 50 }
+            ]
+        },
+        {
+            name: '11. Pálya: Fatorony',
+            birds: ['yellow', 'red', 'black', 'yellow'],
+            starThresholds: [5400, 7600, 9500],
+            blocks: [
+                { x: 1010, y: 580, w: 22, h: 90, mat: 'wood' },
+                { x: 1110, y: 580, w: 22, h: 90, mat: 'wood' },
+                { x: 1060, y: 525, w: 130, h: 18, mat: 'wood' },
+                { x: 1015, y: 470, w: 22, h: 90, mat: 'wood' },
+                { x: 1105, y: 470, w: 22, h: 90, mat: 'wood' },
+                { x: 1060, y: 415, w: 120, h: 18, mat: 'wood' },
+                { x: 1020, y: 360, w: 20, h: 90, mat: 'glass' },
+                { x: 1100, y: 360, w: 20, h: 90, mat: 'glass' },
+                { x: 1060, y: 305, w: 110, h: 18, mat: 'wood' },
+                { x: 1060, y: 260, w: 60, h: 70, mat: 'glass' }
+            ],
+            pigs: [
+                { x: 1060, y: 602, r: 22, hp: 55 },
+                { x: 1060, y: 492, r: 22, hp: 55 },
+                { x: 1060, y: 382, r: 22, hp: 55 }
+            ]
+        },
+        {
+            name: '12. Pálya: Kettős Bunker',
+            birds: ['black', 'yellow', 'black', 'blue', 'red'],
+            starThresholds: [6200, 8800, 11000],
+            blocks: [
+                { x: 870, y: 575, w: 26, h: 100, mat: 'stone' },
+                { x: 990, y: 575, w: 26, h: 100, mat: 'stone' },
+                { x: 930, y: 514, w: 155, h: 22, mat: 'stone' },
+                { x: 1150, y: 575, w: 26, h: 100, mat: 'stone' },
+                { x: 1270, y: 575, w: 26, h: 100, mat: 'stone' },
+                { x: 1210, y: 514, w: 155, h: 22, mat: 'stone' },
+                { x: 1070, y: 580, w: 24, h: 90, mat: 'wood' },
+                { x: 1070, y: 525, w: 120, h: 18, mat: 'glass' },
+                { x: 930, y: 470, w: 70, h: 65, mat: 'wood' },
+                { x: 1210, y: 470, w: 70, h: 65, mat: 'wood' }
+            ],
+            pigs: [
+                { x: 930, y: 600, r: 23, hp: 65 },
+                { x: 1210, y: 600, r: 23, hp: 65 },
+                { x: 1070, y: 492, r: 24, hp: 60 },
+                { x: 930, y: 412, r: 21, hp: 50 },
+                { x: 1210, y: 412, r: 21, hp: 50 }
+            ]
+        },
+        {
+            name: '13. Pálya: Három Oszlop',
+            birds: ['yellow', 'blue', 'yellow', 'red'],
+            starThresholds: [5800, 8200, 10200],
+            blocks: [
+                { x: 890, y: 575, w: 24, h: 100, mat: 'stone' },
+                { x: 890, y: 475, w: 20, h: 100, mat: 'wood' },
+                { x: 890, y: 415, w: 70, h: 18, mat: 'glass' },
+
+                { x: 1070, y: 575, w: 24, h: 100, mat: 'stone' },
+                { x: 1070, y: 475, w: 20, h: 100, mat: 'wood' },
+                { x: 1070, y: 415, w: 70, h: 18, mat: 'glass' },
+
+                { x: 1250, y: 575, w: 24, h: 100, mat: 'stone' },
+                { x: 1250, y: 475, w: 20, h: 100, mat: 'wood' },
+                { x: 1250, y: 415, w: 70, h: 18, mat: 'glass' }
+            ],
+            pigs: [
+                { x: 890, y: 382, r: 22, hp: 55 },
+                { x: 1070, y: 382, r: 22, hp: 55 },
+                { x: 1250, y: 382, r: 22, hp: 55 },
+                { x: 980, y: 605, r: 22, hp: 55 },
+                { x: 1160, y: 605, r: 22, hp: 55 }
+            ]
+        },
+        {
+            name: '14. Pálya: Lépcsőzetes Erőd',
+            birds: ['black', 'yellow', 'blue', 'black', 'red'],
+            starThresholds: [6500, 9200, 11500],
+            blocks: [
+                { x: 900, y: 590, w: 80, h: 70, mat: 'wood' },
+                { x: 990, y: 565, w: 80, h: 120, mat: 'wood' },
+                { x: 1080, y: 540, w: 80, h: 170, mat: 'stone' },
+                { x: 1170, y: 565, w: 80, h: 120, mat: 'wood' },
+                { x: 1260, y: 590, w: 80, h: 70, mat: 'wood' },
+                { x: 1080, y: 440, w: 120, h: 20, mat: 'glass' },
+                { x: 1040, y: 390, w: 20, h: 80, mat: 'glass' },
+                { x: 1120, y: 390, w: 20, h: 80, mat: 'glass' },
+                { x: 1080, y: 340, w: 110, h: 18, mat: 'wood' }
+            ],
+            pigs: [
+                { x: 900, y: 530, r: 22, hp: 55 },
+                { x: 990, y: 480, r: 22, hp: 55 },
+                { x: 1080, y: 405, r: 24, hp: 65 },
+                { x: 1170, y: 480, r: 22, hp: 55 },
+                { x: 1260, y: 530, r: 22, hp: 55 }
+            ]
+        },
+        {
+            name: '15. Pálya: A Várkapu',
+            birds: ['black', 'yellow', 'blue', 'red', 'black'],
+            starThresholds: [6800, 9600, 12000],
+            blocks: [
+                { x: 920, y: 560, w: 30, h: 130, mat: 'stone' },
+                { x: 1000, y: 560, w: 24, h: 130, mat: 'wood' },
+                { x: 960, y: 485, w: 115, h: 22, mat: 'stone' },
+
+                { x: 1160, y: 560, w: 24, h: 130, mat: 'wood' },
+                { x: 1240, y: 560, w: 30, h: 130, mat: 'stone' },
+                { x: 1200, y: 485, w: 115, h: 22, mat: 'stone' },
+
+                { x: 1080, y: 485, w: 180, h: 22, mat: 'wood' },
+                { x: 1080, y: 435, w: 22, h: 80, mat: 'glass' },
+                { x: 1080, y: 385, w: 140, h: 18, mat: 'glass' }
+            ],
+            pigs: [
+                { x: 1080, y: 602, r: 28, hp: 85 },
+                { x: 960, y: 450, r: 22, hp: 55 },
+                { x: 1200, y: 450, r: 22, hp: 55 },
+                { x: 1080, y: 350, r: 22, hp: 55 }
+            ]
+        },
+        {
+            name: '16. Pálya: Üvegpiramis',
+            birds: ['blue', 'blue', 'yellow', 'black'],
+            starThresholds: [6400, 9000, 11400],
+            blocks: [
+                { x: 890, y: 585, w: 20, h: 80, mat: 'glass' },
+                { x: 990, y: 585, w: 20, h: 80, mat: 'glass' },
+                { x: 1090, y: 585, w: 20, h: 80, mat: 'glass' },
+                { x: 1190, y: 585, w: 20, h: 80, mat: 'glass' },
+                { x: 1290, y: 585, w: 20, h: 80, mat: 'glass' },
+
+                { x: 940, y: 535, w: 120, h: 18, mat: 'glass' },
+                { x: 1040, y: 535, w: 120, h: 18, mat: 'glass' },
+                { x: 1140, y: 535, w: 120, h: 18, mat: 'glass' },
+                { x: 1240, y: 535, w: 120, h: 18, mat: 'glass' },
+
+                { x: 990, y: 485, w: 20, h: 80, mat: 'glass' },
+                { x: 1090, y: 485, w: 20, h: 80, mat: 'glass' },
+                { x: 1190, y: 485, w: 20, h: 80, mat: 'glass' },
+
+                { x: 1040, y: 435, w: 120, h: 18, mat: 'glass' },
+                { x: 1140, y: 435, w: 120, h: 18, mat: 'glass' },
+
+                { x: 1090, y: 385, w: 70, h: 80, mat: 'glass' }
+            ],
+            pigs: [
+                { x: 940, y: 602, r: 21, hp: 50 },
+                { x: 1040, y: 602, r: 21, hp: 50 },
+                { x: 1140, y: 602, r: 21, hp: 50 },
+                { x: 1240, y: 602, r: 21, hp: 50 },
+                { x: 1090, y: 502, r: 22, hp: 50 }
+            ]
+        },
+        {
+            name: '17. Pálya: Kőfal mögött',
+            birds: ['black', 'yellow', 'black', 'red'],
+            starThresholds: [6600, 9400, 11800],
+            blocks: [
+                { x: 850, y: 550, w: 34, h: 150, mat: 'stone' },
+                { x: 850, y: 440, w: 30, h: 70, mat: 'stone' },
+
+                { x: 1030, y: 575, w: 22, h: 100, mat: 'wood' },
+                { x: 1150, y: 575, w: 22, h: 100, mat: 'wood' },
+                { x: 1090, y: 515, w: 150, h: 20, mat: 'wood' },
+                { x: 1090, y: 465, w: 90, h: 80, mat: 'glass' },
+
+                { x: 1260, y: 575, w: 22, h: 100, mat: 'wood' },
+                { x: 1320, y: 575, w: 22, h: 100, mat: 'wood' },
+                { x: 1290, y: 515, w: 90, h: 20, mat: 'wood' }
+            ],
+            pigs: [
+                { x: 1090, y: 602, r: 24, hp: 60 },
+                { x: 1090, y: 400, r: 22, hp: 55 },
+                { x: 1290, y: 602, r: 22, hp: 55 }
+            ]
+        },
+        {
+            name: '18. Pálya: Iker Fellegvár',
+            birds: ['black', 'blue', 'yellow', 'black', 'red'],
+            starThresholds: [7400, 10400, 13000],
+            blocks: [
+                { x: 900, y: 575, w: 24, h: 100, mat: 'stone' },
+                { x: 1000, y: 575, w: 24, h: 100, mat: 'stone' },
+                { x: 950, y: 514, w: 130, h: 20, mat: 'stone' },
+                { x: 910, y: 454, w: 20, h: 100, mat: 'wood' },
+                { x: 990, y: 454, w: 20, h: 100, mat: 'wood' },
+                { x: 950, y: 394, w: 110, h: 18, mat: 'glass' },
+
+                { x: 1180, y: 575, w: 24, h: 100, mat: 'stone' },
+                { x: 1280, y: 575, w: 24, h: 100, mat: 'stone' },
+                { x: 1230, y: 514, w: 130, h: 20, mat: 'stone' },
+                { x: 1190, y: 454, w: 20, h: 100, mat: 'wood' },
+                { x: 1270, y: 454, w: 20, h: 100, mat: 'wood' },
+                { x: 1230, y: 394, w: 110, h: 18, mat: 'glass' }
+            ],
+            pigs: [
+                { x: 950, y: 602, r: 22, hp: 60 },
+                { x: 950, y: 482, r: 22, hp: 60 },
+                { x: 1090, y: 602, r: 26, hp: 75 },
+                { x: 1230, y: 602, r: 22, hp: 60 },
+                { x: 1230, y: 482, r: 22, hp: 60 }
+            ]
+        },
+        {
+            name: '19. Pálya: A Nagy Híd',
+            birds: ['yellow', 'black', 'blue', 'yellow', 'red'],
+            starThresholds: [7200, 10200, 12800],
+            blocks: [
+                { x: 860, y: 565, w: 24, h: 120, mat: 'wood' },
+                { x: 1010, y: 565, w: 24, h: 120, mat: 'stone' },
+                { x: 1160, y: 565, w: 24, h: 120, mat: 'stone' },
+                { x: 1310, y: 565, w: 24, h: 120, mat: 'wood' },
+                { x: 935, y: 495, w: 175, h: 20, mat: 'wood' },
+                { x: 1085, y: 495, w: 175, h: 20, mat: 'stone' },
+                { x: 1235, y: 495, w: 175, h: 20, mat: 'wood' },
+                { x: 1010, y: 435, w: 22, h: 100, mat: 'glass' },
+                { x: 1160, y: 435, w: 22, h: 100, mat: 'glass' },
+                { x: 1085, y: 375, w: 190, h: 20, mat: 'wood' }
+            ],
+            pigs: [
+                { x: 935, y: 602, r: 22, hp: 55 },
+                { x: 1085, y: 602, r: 22, hp: 60 },
+                { x: 1235, y: 602, r: 22, hp: 55 },
+                { x: 1085, y: 462, r: 24, hp: 65 },
+                { x: 1085, y: 342, r: 22, hp: 55 }
+            ]
+        },
+        {
+            name: '20. Pálya: A Labirintus',
+            birds: ['blue', 'yellow', 'black', 'blue', 'red'],
+            starThresholds: [7800, 11000, 13600],
+            blocks: [
+                { x: 890, y: 575, w: 22, h: 100, mat: 'wood' },
+                { x: 990, y: 575, w: 22, h: 100, mat: 'stone' },
+                { x: 1090, y: 575, w: 22, h: 100, mat: 'wood' },
+                { x: 1190, y: 575, w: 22, h: 100, mat: 'stone' },
+                { x: 1290, y: 575, w: 22, h: 100, mat: 'wood' },
+                { x: 940, y: 515, w: 125, h: 18, mat: 'glass' },
+                { x: 1140, y: 515, w: 125, h: 18, mat: 'wood' },
+                { x: 1240, y: 515, w: 125, h: 18, mat: 'glass' },
+                { x: 1040, y: 455, w: 22, h: 100, mat: 'glass' },
+                { x: 1140, y: 455, w: 22, h: 100, mat: 'glass' },
+                { x: 1090, y: 395, w: 140, h: 18, mat: 'stone' }
+            ],
+            pigs: [
+                { x: 940, y: 602, r: 21, hp: 55 },
+                { x: 1040, y: 602, r: 21, hp: 55 },
+                { x: 1140, y: 602, r: 21, hp: 55 },
+                { x: 1240, y: 602, r: 21, hp: 55 },
+                { x: 1090, y: 482, r: 22, hp: 60 },
+                { x: 1090, y: 362, r: 24, hp: 65 }
+            ]
+        },
+        {
+            name: '21. Pálya: Kőerődítmény',
+            birds: ['black', 'black', 'yellow', 'blue', 'red'],
+            starThresholds: [8000, 11400, 14200],
+            blocks: [
+                { x: 880, y: 565, w: 28, h: 120, mat: 'stone' },
+                { x: 1020, y: 565, w: 28, h: 120, mat: 'stone' },
+                { x: 1160, y: 565, w: 28, h: 120, mat: 'stone' },
+                { x: 1300, y: 565, w: 28, h: 120, mat: 'stone' },
+                { x: 950, y: 495, w: 170, h: 22, mat: 'stone' },
+                { x: 1090, y: 495, w: 170, h: 22, mat: 'wood' },
+                { x: 1230, y: 495, w: 170, h: 22, mat: 'stone' },
+                { x: 950, y: 435, w: 22, h: 100, mat: 'wood' },
+                { x: 1230, y: 435, w: 22, h: 100, mat: 'wood' },
+                { x: 1090, y: 435, w: 80, h: 90, mat: 'glass' }
+            ],
+            pigs: [
+                { x: 950, y: 600, r: 23, hp: 65 },
+                { x: 1090, y: 600, r: 25, hp: 70 },
+                { x: 1230, y: 600, r: 23, hp: 65 },
+                { x: 1090, y: 365, r: 24, hp: 65 }
+            ]
+        },
+        {
+            name: '22. Pálya: Felhőkarcoló',
+            birds: ['yellow', 'black', 'blue', 'yellow', 'black'],
+            starThresholds: [8400, 11800, 14800],
+            blocks: [
+                { x: 1000, y: 580, w: 26, h: 90, mat: 'stone' },
+                { x: 1160, y: 580, w: 26, h: 90, mat: 'stone' },
+                { x: 1080, y: 525, w: 195, h: 20, mat: 'stone' },
+                { x: 1015, y: 470, w: 24, h: 90, mat: 'wood' },
+                { x: 1145, y: 470, w: 24, h: 90, mat: 'wood' },
+                { x: 1080, y: 415, w: 165, h: 20, mat: 'wood' },
+                { x: 1025, y: 360, w: 20, h: 90, mat: 'glass' },
+                { x: 1135, y: 360, w: 20, h: 90, mat: 'glass' },
+                { x: 1080, y: 305, w: 140, h: 18, mat: 'glass' },
+                { x: 1080, y: 255, w: 80, h: 80, mat: 'glass' }
+            ],
+            pigs: [
+                { x: 1080, y: 602, r: 26, hp: 75 },
+                { x: 1080, y: 492, r: 24, hp: 65 },
+                { x: 1080, y: 382, r: 22, hp: 60 },
+                { x: 1080, y: 272, r: 20, hp: 50 }
+            ]
+        },
+        {
+            name: '23. Pálya: A Nagy Fal',
+            birds: ['black', 'black', 'yellow', 'blue', 'black'],
+            starThresholds: [8800, 12200, 15200],
+            blocks: [
+                { x: 840, y: 560, w: 30, h: 130, mat: 'stone' },
+                { x: 840, y: 440, w: 28, h: 110, mat: 'stone' },
+                { x: 960, y: 575, w: 26, h: 100, mat: 'stone' },
+                { x: 1080, y: 575, w: 26, h: 100, mat: 'stone' },
+                { x: 1200, y: 575, w: 26, h: 100, mat: 'stone' },
+                { x: 1320, y: 575, w: 26, h: 100, mat: 'stone' },
+                { x: 1020, y: 514, w: 150, h: 20, mat: 'wood' },
+                { x: 1140, y: 514, w: 150, h: 20, mat: 'wood' },
+                { x: 1260, y: 514, w: 150, h: 20, mat: 'wood' },
+                { x: 1080, y: 454, w: 20, h: 100, mat: 'glass' },
+                { x: 1200, y: 454, w: 20, h: 100, mat: 'glass' },
+                { x: 1140, y: 394, w: 160, h: 20, mat: 'glass' }
+            ],
+            pigs: [
+                { x: 1020, y: 600, r: 22, hp: 60 },
+                { x: 1140, y: 600, r: 22, hp: 60 },
+                { x: 1260, y: 600, r: 22, hp: 60 },
+                { x: 1140, y: 482, r: 28, hp: 85 },
+                { x: 1140, y: 362, r: 22, hp: 60 }
+            ]
+        },
+        {
+            name: '24. Pálya: Malackirály Végső Fellegvára',
+            birds: ['black', 'yellow', 'blue', 'black', 'yellow', 'red'],
+            starThresholds: [9800, 13600, 17000],
+            blocks: [
+                { x: 850, y: 575, w: 30, h: 100, mat: 'stone' },
+                { x: 960, y: 575, w: 30, h: 100, mat: 'stone' },
+                { x: 905, y: 514, w: 145, h: 22, mat: 'stone' },
+                { x: 905, y: 465, w: 60, h: 75, mat: 'glass' },
+
+                { x: 1060, y: 565, w: 26, h: 120, mat: 'stone' },
+                { x: 1200, y: 565, w: 26, h: 120, mat: 'stone' },
+                { x: 1340, y: 565, w: 26, h: 120, mat: 'stone' },
+                { x: 1130, y: 494, w: 170, h: 22, mat: 'stone' },
+                { x: 1270, y: 494, w: 170, h: 22, mat: 'stone' },
+
+                { x: 1100, y: 432, w: 22, h: 100, mat: 'wood' },
+                { x: 1300, y: 432, w: 22, h: 100, mat: 'wood' },
+                { x: 1200, y: 372, w: 230, h: 20, mat: 'wood' },
+
+                { x: 1150, y: 312, w: 20, h: 100, mat: 'glass' },
+                { x: 1250, y: 312, w: 20, h: 100, mat: 'glass' },
+                { x: 1200, y: 252, w: 140, h: 20, mat: 'glass' }
+            ],
+            pigs: [
+                { x: 905, y: 600, r: 22, hp: 65 },
+                { x: 1130, y: 600, r: 23, hp: 65 },
+                { x: 1270, y: 600, r: 23, hp: 65 },
+                { x: 1200, y: 455, r: 30, hp: 100 }, // Malackirály
+                { x: 1200, y: 338, r: 23, hp: 65 },
+                { x: 1200, y: 218, r: 21, hp: 55 }
+            ]
+        }
+    ];
+
+    // --- ÁTMÉRETEZÉS KEZELÉSE ---
+    function resizeCanvas() {
+        const container = document.getElementById('game-container');
+        const rect = container.getBoundingClientRect();
+        const dpr = window.devicePixelRatio || 1;
+
+        canvas.width = rect.width * dpr;
+        canvas.height = rect.height * dpr;
+        ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+
+        camera.scale = rect.height / WORLD_HEIGHT;
+        camera.viewWidth = rect.width / camera.scale;
+        clampCamera();
+    }
+
+    function clampCamera() {
+        const maxCamX = Math.max(0, WORLD_WIDTH - camera.viewWidth);
+        camera.targetX = Math.max(0, Math.min(maxCamX, camera.targetX));
+        camera.x = Math.max(0, Math.min(maxCamX, camera.x));
+    }
+
+    window.addEventListener('resize', resizeCanvas);
+
+    // --- PÁLYA BETÖLTÉSE ---
+    function loadLevel(index) {
+        currentLevelIndex = index % LEVELS.length;
+        const levelData = LEVELS[currentLevelIndex];
+
+        if (currentLevelIndex === 0 && score === 0) {
+            levelStartScore = 0;
+        } else {
+            score = levelStartScore;
+        }
+
+        // Fizikai világ inicializálása
+        engine = Engine.create({
+            gravity: { x: 0, y: 1.0 }
+        });
+        world = engine.world;
+
+        // Állapotok nullázása
+        blocks = [];
+        pigs = [];
+        particles = [];
+        floatingTexts = [];
+        flightTrail = [];
+        allBirdsInWorld = [];
+        activeBird = null;
+        isDraggingSling = false;
+        settleTimer = 0;
+        camera.manualPeek = false;
+        camera.targetX = 0;
+        btnCamera.textContent = '🔭 Erőd nézet';
+
+        // Talaj és láthatatlan oldalfalak létrehozása
+        const ground = Bodies.rectangle(WORLD_WIDTH / 2, GROUND_Y + 60, WORLD_WIDTH * 2, 120, {
+            isStatic: true,
+            friction: 0.9,
+            restitution: 0.2,
+            label: 'ground'
+        });
+        const leftWall = Bodies.rectangle(-40, WORLD_HEIGHT / 2, 80, WORLD_HEIGHT * 2, {
+            isStatic: true,
+            label: 'wall'
+        });
+        const rightWall = Bodies.rectangle(WORLD_WIDTH + 40, WORLD_HEIGHT / 2, 80, WORLD_HEIGHT * 2, {
+            isStatic: true,
+            label: 'wall'
+        });
+        World.add(world, [ground, leftWall, rightWall]);
+
+        // Építőelemek létrehozása
+        levelData.blocks.forEach((b) => {
+            const matInfo = MATERIALS[b.mat];
+            const body = Bodies.rectangle(b.x, b.y, b.w, b.h, {
+                density: matInfo.density,
+                restitution: matInfo.restitution,
+                friction: matInfo.friction,
+                label: 'block'
+            });
+            body.gameData = {
+                type: 'block',
+                material: b.mat,
+                w: b.w,
+                h: b.h,
+                hp: matInfo.maxHp,
+                maxHp: matInfo.maxHp,
+                points: matInfo.points,
+                destroyed: false
+            };
+            blocks.push(body);
+            World.add(world, body);
+        });
+
+        // Malacok létrehozása
+        levelData.pigs.forEach((p) => {
+            const body = Bodies.circle(p.x, p.y, p.r, {
+                density: 0.0022,
+                restitution: 0.3,
+                friction: 0.6,
+                label: 'pig'
+            });
+            body.gameData = {
+                type: 'pig',
+                r: p.r,
+                hp: p.hp,
+                maxHp: p.hp,
+                points: p.r > 27 ? 1000 : 500,
+                destroyed: false,
+                blinkTimer: Math.random() * 120
+            };
+            pigs.push(body);
+            World.add(world, body);
+        });
+
+        // Madarak sorba állítása
+        birdQueue = [...levelData.birds];
+        prepareNextBird();
+
+        // Ütközésfigyelés regisztrálása
+        setupCollisionEvents();
+        updateHUD();
+    }
+
+    // --- KÖVETKEZŐ MADÁR ELŐKÉSZÍTÉSE A CSÚZLIBA ---
+    function prepareNextBird() {
+        if (birdQueue.length === 0) {
+            activeBird = null;
+            return;
+        }
+
+        const birdKey = birdQueue.shift();
+        const spec = BIRD_TYPES[birdKey];
+
+        const body = Bodies.circle(SLING_ANCHOR.x, SLING_ANCHOR.y, spec.radius, {
+            density: spec.density,
+            restitution: 0.42,
+            friction: 0.5,
+            isStatic: true,
+            label: 'bird'
+        });
+
+        body.gameData = {
+            type: 'bird',
+            birdKey: birdKey,
+            radius: spec.radius,
+            color: spec.color,
+            belly: spec.belly,
+            launched: false,
+            abilityUsed: false,
+            launchTime: 0
+        };
+
+        activeBird = body;
+        allBirdsInWorld.push(body);
+        World.add(world, body);
+
+        gameState = 'AIMING';
+        camera.manualPeek = false;
+        camera.targetX = 0;
+        btnCamera.textContent = '🔭 Erőd nézet';
+        abilityTip.textContent = spec.tip;
+    }
+
+    // --- ÜTKÖZÉSEK ÉS SEBZÉS SZÁMÍTÁSA ---
+    function setupCollisionEvents() {
+        Events.on(engine, 'collisionStart', (event) => {
+            const pairs = event.pairs;
+            for (let i = 0; i < pairs.length; i++) {
+                const { bodyA, bodyB } = pairs[i];
+
+                // Relatív ütközési sebesség
+                const relVel = Vector.magnitude(Vector.sub(bodyA.velocity, bodyB.velocity));
+                if (relVel < 2.2) continue;
+
+                const massA = bodyA.isStatic ? 15 : bodyA.mass;
+                const massB = bodyB.isStatic ? 15 : bodyB.mass;
+                const impactForce = relVel * Math.min(massA, massB) * 2.4;
+
+                if (impactForce > 4) {
+                    applyDamage(bodyA, impactForce, relVel);
+                    applyDamage(bodyB, impactForce, relVel);
+                }
+            }
+        });
+    }
+
+    function applyDamage(body, force, relVel) {
+        if (!body.gameData || body.gameData.destroyed) return;
+
+        if (body.gameData.type === 'block') {
+            const mat = body.gameData.material;
+            let multiplier = mat === 'glass' ? 1.45 : mat === 'wood' ? 1.0 : 0.72;
+            const dmg = force * multiplier;
+
+            if (dmg > 4.5) {
+                body.gameData.hp -= dmg;
+                if (relVel > 4.5) {
+                    playSound(mat);
+                }
+                if (body.gameData.hp <= 0) {
+                    destroyBlock(body);
+                }
+            }
+        } else if (body.gameData.type === 'pig') {
+            const dmg = force * 1.35;
+            if (dmg > 4.0) {
+                body.gameData.hp -= dmg;
+                if (body.gameData.hp <= 0) {
+                    destroyPig(body);
+                }
+            }
+        }
+    }
+
+    function destroyBlock(block) {
+        if (block.gameData.destroyed) return;
+        block.gameData.destroyed = true;
+
+        const mat = block.gameData.material;
+        const pos = block.position;
+        playSound(mat);
+
+        const pColor = mat === 'glass' ? '#a5f3fc' : mat === 'wood' ? '#d97706' : '#94a3b8';
+        spawnParticles(pos.x, pos.y, pColor, 12, mat === 'glass');
+        addScore(block.gameData.points, pos.x, pos.y);
+
+        World.remove(world, block);
+        blocks = blocks.filter(b => b !== block);
+    }
+
+    function destroyPig(pig) {
+        if (pig.gameData.destroyed) return;
+        pig.gameData.destroyed = true;
+
+        const pos = pig.position;
+        playSound('pig');
+        spawnParticles(pos.x, pos.y, '#86efac', 18, false);
+        spawnParticles(pos.x, pos.y, '#ffffff', 8, false);
+        addScore(pig.gameData.points, pos.x, pos.y);
+
+        World.remove(world, pig);
+        pigs = pigs.filter(p => p !== pig);
+        updateHUD();
+    }
+
+    // --- MADÁR KÜLÖNLEGES KÉPESSÉGEK (REPÜLÉS KÖZBENI KOPPINTÁSRA) ---
+    function triggerBirdAbility() {
+        if (!activeBird || !activeBird.gameData.launched || activeBird.gameData.abilityUsed) return;
+
+        const key = activeBird.gameData.birdKey;
+        const pos = activeBird.position;
+        const vel = activeBird.velocity;
+
+        if (key === 'yellow') {
+            activeBird.gameData.abilityUsed = true;
+            playSound('ability');
+            const dir = Vector.normalise(vel);
+            const speed = Math.max(24, Vector.magnitude(vel) * 1.85);
+            Body.setVelocity(activeBird, { x: dir.x * speed, y: dir.y * speed });
+            spawnParticles(pos.x, pos.y, '#fef08a', 14, false);
+            abilityTip.textContent = 'Villámgyorsítás aktiválva! ⚡';
+        } else if (key === 'blue') {
+            activeBird.gameData.abilityUsed = true;
+            playSound('ability');
+            spawnParticles(pos.x, pos.y, '#7dd3fc', 14, false);
+
+            const angles = [-0.22, 0.22];
+            angles.forEach((angle) => {
+                const miniBird = Bodies.circle(pos.x, pos.y, 15, {
+                    density: 0.0042,
+                    restitution: 0.45,
+                    friction: 0.5,
+                    label: 'bird'
+                });
+                miniBird.gameData = {
+                    type: 'bird',
+                    birdKey: 'blue',
+                    radius: 15,
+                    color: '#38bdf8',
+                    belly: '#bae6fd',
+                    launched: true,
+                    abilityUsed: true,
+                    launchTime: performance.now()
+                };
+                const rotatedVel = Vector.rotate(vel, angle);
+                Body.setVelocity(miniBird, rotatedVel);
+                allBirdsInWorld.push(miniBird);
+                World.add(world, miniBird);
+            });
+            abilityTip.textContent = 'Háromfelé osztódás aktiválva! ❄️';
+        } else if (key === 'black') {
+            activeBird.gameData.abilityUsed = true;
+            playSound('explosion');
+            spawnParticles(pos.x, pos.y, '#f97316', 26, false);
+            spawnParticles(pos.x, pos.y, '#1e293b', 18, false);
+            spawnParticles(pos.x, pos.y, '#facc15', 14, false);
+
+            const blastRadius = 210;
+            [...blocks].forEach((b) => {
+                const dist = Vector.magnitude(Vector.sub(b.position, pos));
+                if (dist < blastRadius) {
+                    const factor = 1 - dist / blastRadius;
+                    const pushDir = Vector.normalise(Vector.sub(b.position, pos));
+                    Body.applyForce(b, b.position, Vector.mult(pushDir, 0.25 * factor));
+                    applyDamage(b, 220 * factor, 12);
+                }
+            });
+
+            [...pigs].forEach((p) => {
+                const dist = Vector.magnitude(Vector.sub(p.position, pos));
+                if (dist < blastRadius) {
+                    const factor = 1 - dist / blastRadius;
+                    const pushDir = Vector.normalise(Vector.sub(p.position, pos));
+                    Body.applyForce(p, p.position, Vector.mult(pushDir, 0.18 * factor));
+                    applyDamage(p, 200 * factor, 12);
+                }
+            });
+
+            World.remove(world, activeBird);
+            allBirdsInWorld = allBirdsInWorld.filter(b => b !== activeBird);
+            activeBird = null;
+            abilityTip.textContent = 'BUMM! Robbanás aktiválva! 💥';
+        }
+    }
+
+    // --- RÉSZECSKÉK ÉS LEBEGŐ PONTSZÁMOK ---
+    function spawnParticles(x, y, color, count, isShard) {
+        for (let i = 0; i < count; i++) {
+            const angle = Math.random() * Math.PI * 2;
+            const speed = 2 + Math.random() * 6;
+            particles.push({
+                x,
+                y,
+                vx: Math.cos(angle) * speed,
+                vy: Math.sin(angle) * speed - 2,
+                size: isShard ? 5 + Math.random() * 6 : 4 + Math.random() * 5,
+                color,
+                alpha: 1,
+                life: 35 + Math.random() * 25,
+                rotation: Math.random() * Math.PI * 2,
+                rotSpeed: (Math.random() - 0.5) * 0.25,
+                isShard
+            });
+        }
+    }
+
+    function addScore(pts, x, y) {
+        score += pts;
+        updateHUD();
+        floatingTexts.push({
+            text: `+${pts}`,
+            x,
+            y,
+            vy: -1.4,
+            alpha: 1,
+            life: 55
+        });
+    }
+
+    function updateHUD() {
+        levelDisplay.textContent = `${currentLevelIndex + 1} / ${LEVELS.length}`;
+        scoreDisplay.textContent = score.toLocaleString('hu-HU');
+        pigsDisplay.textContent = pigs.length;
+    }
+
+    // --- INPUT KEZELÉS (EGÉR + ÉRINTŐKÉPERNYŐ) ---
+    function getWorldPointer(clientX, clientY) {
+        const rect = canvas.getBoundingClientRect();
+        const screenX = clientX - rect.left;
+        const screenY = clientY - rect.top;
+        return {
+            x: screenX / camera.scale + camera.x,
+            y: screenY / camera.scale,
+            screenX
+        };
+    }
+
+    function onPointerDown(clientX, clientY) {
+        initAudio();
+        if (gameState === 'LEVEL_OVER') return;
+
+        const pt = getWorldPointer(clientX, clientY);
+
+        if (gameState === 'FLYING' && activeBird && !activeBird.gameData.abilityUsed) {
+            const spec = BIRD_TYPES[activeBird.gameData.birdKey];
+            if (spec.hasAbility) {
+                triggerBirdAbility();
+                return;
+            }
+        }
+
+        if (gameState === 'AIMING' && activeBird) {
+            const distToBird = Vector.magnitude(Vector.sub(pt, activeBird.position));
+            if (distToBird <= 68) {
+                isDraggingSling = true;
+                gameState = 'DRAGGING';
+                camera.manualPeek = false;
+                camera.targetX = 0;
+                btnCamera.textContent = '🔭 Erőd nézet';
+                return;
+            }
+        }
+
+        camera.panDragging = true;
+        camera.panStartX = pt.screenX;
+        camera.panCamStart = camera.x;
+    }
+
+    function onPointerMove(clientX, clientY) {
+        const pt = getWorldPointer(clientX, clientY);
+
+        if (isDraggingSling && activeBird) {
+            const pullVector = Vector.sub(pt, SLING_ANCHOR);
+            const dist = Vector.magnitude(pullVector);
+            let clampedPos = pt;
+
+            if (dist > MAX_SLING_PULL) {
+                const dir = Vector.normalise(pullVector);
+                clampedPos = Vector.add(SLING_ANCHOR, Vector.mult(dir, MAX_SLING_PULL));
+            }
+
+            Body.setPosition(activeBird, clampedPos);
+
+            const now = performance.now();
+            if (now - lastStretchSoundTime > 120 && dist > 15) {
+                playSound('stretch');
+                lastStretchSoundTime = now;
+            }
+        } else if (camera.panDragging) {
+            const dx = (camera.panStartX - pt.screenX) / camera.scale;
+            camera.targetX = camera.panCamStart + dx;
+            clampCamera();
+            camera.x = camera.targetX;
+        }
+    }
+
+    function onPointerUp() {
+        camera.panDragging = false;
+
+        if (isDraggingSling && activeBird) {
+            isDraggingSling = false;
+            const pullVector = Vector.sub(SLING_ANCHOR, activeBird.position);
+            const pullDist = Vector.magnitude(pullVector);
+
+            if (pullDist < 18) {
+                Body.setPosition(activeBird, SLING_ANCHOR);
+                gameState = 'AIMING';
+            } else {
+                Body.setStatic(activeBird, false);
+                const launchVel = Vector.mult(pullVector, LAUNCH_MULTIPLIER);
+                Body.setVelocity(activeBird, launchVel);
+
+                activeBird.gameData.launched = true;
+                activeBird.gameData.launchTime = performance.now();
+                flightTrail = [];
+                gameState = 'FLYING';
+                settleTimer = 0;
+                playSound('launch');
+
+                const spec = BIRD_TYPES[activeBird.gameData.birdKey];
+                if (spec.hasAbility) {
+                    abilityTip.textContent = 'Koppints bárhova a képernyőn a képesség aktiválásához!';
+                } else {
+                    abilityTip.textContent = 'Figyeld a becsapódást!';
+                }
+            }
+        }
+    }
+
+    canvas.addEventListener('mousedown', (e) => {
+        if (e.button === 0) onPointerDown(e.clientX, e.clientY);
+    });
+    window.addEventListener('mousemove', (e) => onPointerMove(e.clientX, e.clientY));
+    window.addEventListener('mouseup', onPointerUp);
+
+    canvas.addEventListener('touchstart', (e) => {
+        if (e.touches.length > 0) {
+            onPointerDown(e.touches[0].clientX, e.touches[0].clientY);
+        }
+    }, { passive: true });
+
+    window.addEventListener('touchmove', (e) => {
+        if (e.touches.length > 0) {
+            onPointerMove(e.touches[0].clientX, e.touches[0].clientY);
+        }
+    }, { passive: true });
+
+    window.addEventListener('touchend', onPointerUp);
+
+    // --- UI GOMBOK ESEMÉNYEI ---
+    btnLevels.addEventListener('click', () => {
+        showLevelSelectModal();
+    });
+
+    btnCamera.addEventListener('click', () => {
+        camera.manualPeek = !camera.manualPeek;
+        if (camera.manualPeek) {
+            camera.targetX = WORLD_WIDTH - camera.viewWidth;
+            btnCamera.textContent = '🎯 Csúzli nézet';
+        } else {
+            camera.targetX = 0;
+            btnCamera.textContent = '🔭 Erőd nézet';
+        }
+    });
+
+    btnRestart.addEventListener('click', () => {
+        hideModal();
+        loadLevel(currentLevelIndex);
+    });
+
+    btnSound.addEventListener('click', () => {
+        soundEnabled = !soundEnabled;
+        btnSound.textContent = soundEnabled ? '🔊' : '🔇';
+    });
+
+    btnHelp.addEventListener('click', () => {
+        showHelpModal();
+    });
+
+    modalBtnRestart.addEventListener('click', () => {
+        hideModal();
+        loadLevel(currentLevelIndex);
+    });
+
+    modalBtnNext.addEventListener('click', () => {
+        hideModal();
+        if (modalBtnNext.dataset.mode === 'close-help' || modalBtnNext.dataset.mode === 'close-levels') {
+            return;
+        }
+        levelStartScore = score;
+        if (currentLevelIndex + 1 >= LEVELS.length) {
+            score = 0;
+            levelStartScore = 0;
+            loadLevel(0);
+        } else {
+            loadLevel(currentLevelIndex + 1);
+        }
+    });
+
+    function showLevelSelectModal() {
+        modalTitle.textContent = '🗺️ Pályaválasztó';
+        modalSubtitle.textContent = 'Válassz a 24 pálya közül!';
+        starsRow.style.display = 'none';
+        helpContent.style.display = 'none';
+        levelSelectContent.style.display = 'block';
+        modalBtnRestart.style.display = 'none';
+        modalBtnNext.style.display = 'inline-flex';
+        modalBtnNext.textContent = 'Bezárás ✖';
+        modalBtnNext.dataset.mode = 'close-levels';
+
+        levelGrid.innerHTML = '';
+        LEVELS.forEach((lvl, idx) => {
+            const tile = document.createElement('button');
+            tile.className = 'level-tile' + (idx === currentLevelIndex ? ' current' : '');
+            const earned = levelStars[idx] || 0;
+            const starsStr = earned > 0 ? '⭐'.repeat(earned) : '';
+            tile.innerHTML = `<span>${idx + 1}</span><span class="tile-stars">${starsStr}</span>`;
+            tile.title = lvl.name;
+            tile.addEventListener('click', () => {
+                hideModal();
+                levelStartScore = score;
+                loadLevel(idx);
+            });
+            levelGrid.appendChild(tile);
+        });
+
+        modalOverlay.classList.add('active');
+    }
+
+    function showHelpModal() {
+        modalTitle.textContent = 'Hogyan játssz?';
+        modalSubtitle.textContent = 'Semmisítsd meg az összes zöld malacot a lehető legkevesebb madárral!';
+        starsRow.style.display = 'none';
+        levelSelectContent.style.display = 'none';
+        helpContent.style.display = 'block';
+        modalBtnRestart.style.display = 'none';
+        modalBtnNext.style.display = 'inline-flex';
+        modalBtnNext.textContent = 'Értem, játék! 🎮';
+        modalBtnNext.dataset.mode = 'close-help';
+        modalOverlay.classList.add('active');
+    }
+
+    function showEndModal(won) {
+        gameState = 'LEVEL_OVER';
+        helpContent.style.display = 'none';
+        levelSelectContent.style.display = 'none';
+        modalBtnRestart.style.display = 'inline-flex';
+        modalBtnNext.dataset.mode = 'next-level';
+
+        if (won) {
+            playSound('win');
+            const remainingBirdsBonus = birdQueue.length * 1000;
+            if (remainingBirdsBonus > 0) {
+                score += remainingBirdsBonus;
+                updateHUD();
+            }
+
+            const isLastLevel = currentLevelIndex === LEVELS.length - 1;
+            modalTitle.textContent = isLastLevel ? '🏆 Bajnok Vagy!' : '🎉 Győzelem!';
+            modalSubtitle.textContent = isLastLevel
+                ? `Minden pályát teljesítettél! Végső pontszám: ${score.toLocaleString('hu-HU')}`
+                : `Sikerült! Bónusz megmaradt madarakért: +${remainingBirdsBonus} pont`;
+
+            starsRow.style.display = 'flex';
+            const levelGain = score - levelStartScore;
+            const thresholds = LEVELS[currentLevelIndex].starThresholds;
+            const earnedCount = levelGain >= thresholds[2] ? 3 : levelGain >= thresholds[1] ? 2 : 1;
+
+            levelStars[currentLevelIndex] = Math.max(levelStars[currentLevelIndex] || 0, earnedCount);
+
+            [1, 2, 3].forEach((n) => {
+                const el = document.getElementById(`star-${n}`);
+                el.classList.toggle('earned', n <= earnedCount);
+            });
+
+            modalBtnNext.style.display = 'inline-flex';
+            modalBtnNext.textContent = isLastLevel ? 'Új játék az elejéről 🔄' : 'Következő pálya ➡️';
+        } else {
+            playSound('lose');
+            modalTitle.textContent = '😢 Elfogyott a madár!';
+            modalSubtitle.textContent = 'Maradt még zöld malac az erődben. Próbáld újra!';
+            starsRow.style.display = 'none';
+            modalBtnNext.style.display = 'none';
+        }
+
+        modalOverlay.classList.add('active');
+    }
+
+    function hideModal() {
+        modalOverlay.classList.remove('active');
+    }
+
+    // --- JÁTÉK LOGIKA FRISSÍTÉS ---
+    function updateGame(dt) {
+        if (!engine) return;
+
+        Engine.update(engine, Math.min(dt, 32));
+
+        clouds.forEach((c) => {
+            c.x += c.speed;
+            if (c.x > WORLD_WIDTH + 150) c.x = -150;
+        });
+
+        for (let i = particles.length - 1; i >= 0; i--) {
+            const p = particles[i];
+            p.x += p.vx;
+            p.y += p.vy;
+            p.vy += 0.22;
+            p.rotation += p.rotSpeed;
+            p.life--;
+            p.alpha = Math.max(0, p.life / 45);
+            if (p.life <= 0) particles.splice(i, 1);
+        }
+
+        for (let i = floatingTexts.length - 1; i >= 0; i--) {
+            const ft = floatingTexts[i];
+            ft.y += ft.vy;
+            ft.life--;
+            ft.alpha = Math.max(0, ft.life / 50);
+            if (ft.life <= 0) floatingTexts.splice(i, 1);
+        }
+
+        if (gameState === 'FLYING') {
+            if (activeBird) {
+                const pos = activeBird.position;
+                if (flightTrail.length === 0 || Vector.magnitude(Vector.sub(pos, flightTrail[flightTrail.length - 1])) > 16) {
+                    flightTrail.push({ x: pos.x, y: pos.y });
+                }
+
+                camera.targetX = pos.x - camera.viewWidth * 0.35;
+                clampCamera();
+            }
+
+            const movingBodies = [...allBirdsInWorld, ...blocks, ...pigs].some(
+                (b) => b.speed > 0.38 && b.position.x > 0 && b.position.x < WORLD_WIDTH
+            );
+
+            const elapsedSinceLaunch = activeBird ? performance.now() - activeBird.gameData.launchTime : 9999;
+
+            if (!movingBodies || elapsedSinceLaunch > 5500) {
+                settleTimer += dt;
+                if (settleTimer > 900) {
+                    evaluateTurnEnd();
+                }
+            } else {
+                settleTimer = 0;
+            }
+        }
+
+        camera.x += (camera.targetX - camera.x) * 0.08;
+    }
+
+    function evaluateTurnEnd() {
+        if (gameState === 'LEVEL_OVER') return;
+
+        if (pigs.length === 0) {
+            showEndModal(true);
+            return;
+        }
+
+        if (birdQueue.length > 0) {
+            prepareNextBird();
+        } else {
+            showEndModal(false);
+        }
+    }
+
+    // --- GRAFIKUS RAJZOLÁS (CANVAS) ---
+    function drawScene() {
+        const rect = canvas.getBoundingClientRect();
+        ctx.clearRect(0, 0, rect.width, rect.height);
+
+        ctx.save();
+        ctx.scale(camera.scale, camera.scale);
+
+        // 1. Égbolt háttér gradiens
+        const skyGrad = ctx.createLinearGradient(0, 0, 0, GROUND_Y);
+        skyGrad.addColorStop(0, '#0284c7');
+        skyGrad.addColorStop(0.55, '#38bdf8');
+        skyGrad.addColorStop(1, '#bae6fd');
+        ctx.fillStyle = skyGrad;
+        ctx.fillRect(0, 0, camera.viewWidth + 20, WORLD_HEIGHT);
+
+        // Nap
+        ctx.fillStyle = 'rgba(254, 240, 138, 0.35)';
+        ctx.beginPath();
+        ctx.arc(camera.viewWidth - 130, 95, 65, 0, Math.PI * 2);
+        ctx.fill();
+        ctx.fillStyle = '#fef08a';
+        ctx.beginPath();
+        ctx.arc(camera.viewWidth - 130, 95, 42, 0, Math.PI * 2);
+        ctx.fill();
+
+        // 2. Parallax felhők
+        clouds.forEach((c) => {
+            const screenX = c.x - camera.x * 0.35;
+            drawCloud(screenX, c.y, c.scale);
+        });
+
+        // 3. Távoli dombok (Parallax)
+        drawHills(camera.x * 0.45, '#4ade80', 540, 95);
+        drawHills(camera.x * 0.7, '#22c55e', 575, 70);
+
+        // --- VILÁG KOORDINÁTÁK ELTOLÁSA A KAMERÁVAL ---
+        ctx.translate(-camera.x, 0);
+
+        // 4. Talaj és fű
+        ctx.fillStyle = '#78350f';
+        ctx.fillRect(0, GROUND_Y, WORLD_WIDTH, WORLD_HEIGHT - GROUND_Y);
+
+        ctx.fillStyle = '#16a34a';
+        ctx.fillRect(0, GROUND_Y, WORLD_WIDTH, 20);
+
+        ctx.fillStyle = '#4ade80';
+        ctx.fillRect(0, GROUND_Y, WORLD_WIDTH, 6);
+
+        // 5. Várakozó madarak a csúzli mögött
+        birdQueue.forEach((birdKey, idx) => {
+            const qx = SLING_ANCHOR.x - 65 - idx * 46;
+            const qy = GROUND_Y - BIRD_TYPES[birdKey].radius;
+            drawBirdCharacter(qx, qy, 0, BIRD_TYPES[birdKey], false);
+        });
+
+        // 6. Csúzli hátsó szára és hátsó gumi
+        drawSlingshotBack();
+
+        // 7. Célzó parabolagörbe (húzás közben)
+        if (isDraggingSling && activeBird) {
+            drawTrajectoryPreview();
+        }
+
+        // 8. Repülési nyomvonal
+        flightTrail.forEach((pt, i) => {
+            ctx.fillStyle = 'rgba(255, 255, 255, 0.65)';
+            ctx.beginPath();
+            ctx.arc(pt.x, pt.y, 4.5, 0, Math.PI * 2);
+            ctx.fill();
+        });
+
+        // 9. Építőelemek (Üveg, Fa, Kő)
+        blocks.forEach((b) => drawBlock(b));
+
+        // 10. Malacok
+        pigs.forEach((p) => drawPig(p));
+
+        // 11. Világban lévő madarak
+        allBirdsInWorld.forEach((b) => {
+            const gd = b.gameData;
+            drawBirdCharacter(
+                b.position.x,
+                b.position.y,
+                b.angle,
+                { radius: gd.radius, color: gd.color, belly: gd.belly, key: gd.birdKey },
+                gd.launched
+            );
+        });
+
+        // 12. Csúzli elülső gumi és elülső villa
+        drawSlingshotFront();
+
+        // 13. Részecskék
+        particles.forEach((p) => {
+            ctx.save();
+            ctx.globalAlpha = p.alpha;
+            ctx.translate(p.x, p.y);
+            ctx.rotate(p.rotation);
+            ctx.fillStyle = p.color;
+            if (p.isShard) {
+                ctx.beginPath();
+                ctx.moveTo(-p.size, -p.size / 2);
+                ctx.lineTo(p.size, 0);
+                ctx.lineTo(0, p.size);
+                ctx.closePath();
+                ctx.fill();
+            } else {
+                ctx.beginPath();
+                ctx.arc(0, 0, p.size / 2, 0, Math.PI * 2);
+                ctx.fill();
+            }
+            ctx.restore();
+        });
+
+        // 14. Lebegő pontszám feliratok
+        floatingTexts.forEach((ft) => {
+            ctx.save();
+            ctx.globalAlpha = ft.alpha;
+            ctx.font = '700 24px Fredoka, sans-serif';
+            ctx.textAlign = 'center';
+            ctx.lineWidth = 4;
+            ctx.strokeStyle = '#1e293b';
+            ctx.strokeText(ft.text, ft.x, ft.y);
+            ctx.fillStyle = '#facc15';
+            ctx.fillText(ft.text, ft.x, ft.y);
+            ctx.restore();
+        });
+
+        ctx.restore();
+    }
+
+    function drawCloud(x, y, scale) {
+        ctx.save();
+        ctx.translate(x, y);
+        ctx.scale(scale, scale);
+        ctx.fillStyle = 'rgba(255, 255, 255, 0.88)';
+        ctx.beginPath();
+        ctx.arc(0, 0, 26, 0, Math.PI * 2);
+        ctx.arc(24, -8, 32, 0, Math.PI * 2);
+        ctx.arc(54, 0, 24, 0, Math.PI * 2);
+        ctx.arc(26, 10, 26, 0, Math.PI * 2);
+        ctx.fill();
+        ctx.restore();
+    }
+
+    function drawHills(offsetX, color, baseY, amp) {
+        ctx.fillStyle = color;
+        ctx.beginPath();
+        ctx.moveTo(0, GROUND_Y);
+        for (let sx = 0; sx <= camera.viewWidth + 40; sx += 40) {
+            const wx = sx + offsetX;
+            const y = baseY - Math.sin(wx * 0.004) * amp - Math.cos(wx * 0.009) * (amp * 0.4);
+            ctx.lineTo(sx, y);
+        }
+        ctx.lineTo(camera.viewWidth + 40, GROUND_Y);
+        ctx.closePath();
+        ctx.fill();
+    }
+
+    function drawSlingshotBack() {
+        const ax = SLING_ANCHOR.x;
+        const ay = SLING_ANCHOR.y;
+
+        if (activeBird && !activeBird.gameData.launched) {
+            ctx.strokeStyle = '#451a03';
+            ctx.lineWidth = 7;
+            ctx.lineCap = 'round';
+            ctx.beginPath();
+            ctx.moveTo(ax + 12, ay - 6);
+            ctx.lineTo(activeBird.position.x, activeBird.position.y);
+            ctx.stroke();
+        }
+
+        ctx.strokeStyle = '#5c2d16';
+        ctx.lineWidth = 14;
+        ctx.lineCap = 'round';
+        ctx.beginPath();
+        ctx.moveTo(ax, ay + 48);
+        ctx.lineTo(ax + 14, ay - 10);
+        ctx.stroke();
+    }
+
+    function drawSlingshotFront() {
+        const ax = SLING_ANCHOR.x;
+        const ay = SLING_ANCHOR.y;
+
+        if (activeBird && !activeBird.gameData.launched) {
+            ctx.strokeStyle = '#78350f';
+            ctx.lineWidth = 7;
+            ctx.lineCap = 'round';
+            ctx.beginPath();
+            ctx.moveTo(ax - 12, ay - 4);
+            ctx.lineTo(activeBird.position.x, activeBird.position.y);
+            ctx.stroke();
+        }
+
+        ctx.strokeStyle = '#7c2d12';
+        ctx.lineWidth = 16;
+        ctx.lineCap = 'round';
+        ctx.beginPath();
+        ctx.moveTo(ax, GROUND_Y);
+        ctx.lineTo(ax, ay + 45);
+        ctx.lineTo(ax - 14, ay - 8);
+        ctx.stroke();
+
+        ctx.strokeStyle = '#9a3412';
+        ctx.lineWidth = 4;
+        ctx.beginPath();
+        ctx.moveTo(ax - 3, GROUND_Y - 6);
+        ctx.lineTo(ax - 3, ay + 45);
+        ctx.stroke();
+    }
+
+    function drawTrajectoryPreview() {
+        const pullVector = Vector.sub(SLING_ANCHOR, activeBird.position);
+        const pullDist = Vector.magnitude(pullVector);
+        if (pullDist < 18) return;
+
+        const vel = Vector.mult(pullVector, LAUNCH_MULTIPLIER);
+        const startPos = activeBird.position;
+        const g = 0.275;
+
+        for (let step = 4; step <= 48; step += 4) {
+            const px = startPos.x + vel.x * step;
+            const py = startPos.y + vel.y * step + 0.5 * g * step * step;
+            if (py > GROUND_Y) break;
+
+            ctx.fillStyle = `rgba(255, 255, 255, ${1 - step / 55})`;
+            ctx.beginPath();
+            ctx.arc(px, py, Math.max(2.5, 6 - step * 0.07), 0, Math.PI * 2);
+            ctx.fill();
+        }
+    }
+
+    function drawBlock(b) {
+        const gd = b.gameData;
+        const mat = MATERIALS[gd.material];
+        const hpRatio = Math.max(0, gd.hp / gd.maxHp);
+
+        ctx.save();
+        ctx.translate(b.position.x, b.position.y);
+        ctx.rotate(b.angle);
+
+        const hw = gd.w / 2;
+        const hh = gd.h / 2;
+
+        ctx.fillStyle = mat.color;
+        ctx.strokeStyle = mat.border;
+        ctx.lineWidth = 2.5;
+        ctx.beginPath();
+        ctx.roundRect(-hw, -hh, gd.w, gd.h, 4);
+        ctx.fill();
+        ctx.stroke();
+
+        if (gd.material === 'glass') {
+            ctx.strokeStyle = 'rgba(255, 255, 255, 0.75)';
+            ctx.lineWidth = 2;
+            ctx.beginPath();
+            ctx.moveTo(-hw + 5, -hh + 6);
+            ctx.lineTo(-hw + 14, -hh + 15);
+            ctx.stroke();
+        } else if (gd.material === 'wood') {
+            ctx.strokeStyle = 'rgba(120, 53, 15, 0.35)';
+            ctx.lineWidth = 1.5;
+            ctx.strokeRect(-hw + 4, -hh + 4, gd.w - 8, gd.h - 8);
+        } else if (gd.material === 'stone') {
+            ctx.fillStyle = 'rgba(51, 65, 85, 0.25)';
+            ctx.fillRect(-hw + 4, -hh + 4, gd.w - 8, gd.h - 8);
+        }
+
+        if (hpRatio < 0.75) {
+            ctx.strokeStyle = gd.material === 'glass' ? '#ffffff' : '#1e293b';
+            ctx.lineWidth = 2;
+            ctx.beginPath();
+            ctx.moveTo(-hw * 0.4, -hh * 0.5);
+            ctx.lineTo(0, 0);
+            ctx.lineTo(hw * 0.3, hh * 0.4);
+            if (hpRatio < 0.45) {
+                ctx.moveTo(0, 0);
+                ctx.lineTo(-hw * 0.3, hh * 0.5);
+                ctx.moveTo(0, 0);
+                ctx.lineTo(hw * 0.4, -hh * 0.3);
+            }
+            ctx.stroke();
+        }
+
+        ctx.restore();
+    }
+
+    function drawPig(p) {
+        const gd = p.gameData;
+        const r = gd.r;
+        const hpRatio = gd.hp / gd.maxHp;
+
+        ctx.save();
+        ctx.translate(p.position.x, p.position.y);
+        ctx.rotate(p.angle);
+
+        ctx.fillStyle = '#4ade80';
+        ctx.strokeStyle = '#14532d';
+        ctx.lineWidth = 2.5;
+        ctx.beginPath();
+        ctx.arc(-r * 0.65, -r * 0.78, r * 0.26, 0, Math.PI * 2);
+        ctx.fill();
+        ctx.stroke();
+        ctx.beginPath();
+        ctx.arc(r * 0.65, -r * 0.78, r * 0.26, 0, Math.PI * 2);
+        ctx.fill();
+        ctx.stroke();
+
+        ctx.fillStyle = '#4ade80';
+        ctx.beginPath();
+        ctx.arc(0, 0, r, 0, Math.PI * 2);
+        ctx.fill();
+        ctx.stroke();
+
+        if (r > 27) {
+            ctx.fillStyle = '#facc15';
+            ctx.strokeStyle = '#854d0e';
+            ctx.lineWidth = 2;
+            ctx.beginPath();
+            ctx.moveTo(-12, -r + 2);
+            ctx.lineTo(-14, -r - 14);
+            ctx.lineTo(-5, -r - 7);
+            ctx.lineTo(0, -r - 17);
+            ctx.lineTo(5, -r - 7);
+            ctx.lineTo(14, -r - 14);
+            ctx.lineTo(12, -r + 2);
+            ctx.closePath();
+            ctx.fill();
+            ctx.stroke();
+        }
+
+        ctx.fillStyle = '#86efac';
+        ctx.strokeStyle = '#15803d';
+        ctx.lineWidth = 2;
+        ctx.beginPath();
+        ctx.ellipse(0, r * 0.14, r * 0.44, r * 0.32, 0, 0, Math.PI * 2);
+        ctx.fill();
+        ctx.stroke();
+
+        ctx.fillStyle = '#14532d';
+        ctx.beginPath();
+        ctx.arc(-r * 0.16, r * 0.14, r * 0.09, 0, Math.PI * 2);
+        ctx.arc(r * 0.16, r * 0.14, r * 0.09, 0, Math.PI * 2);
+        ctx.fill();
+
+        ctx.fillStyle = '#ffffff';
+        ctx.beginPath();
+        ctx.arc(-r * 0.44, -r * 0.22, r * 0.21, 0, Math.PI * 2);
+        ctx.arc(r * 0.44, -r * 0.22, r * 0.21, 0, Math.PI * 2);
+        ctx.fill();
+
+        ctx.fillStyle = '#0f172a';
+        ctx.beginPath();
+        ctx.arc(-r * 0.4, -r * 0.22, r * 0.09, 0, Math.PI * 2);
+        ctx.arc(r * 0.4, -r * 0.22, r * 0.09, 0, Math.PI * 2);
+        ctx.fill();
+
+        if (hpRatio < 0.7) {
+            ctx.strokeStyle = '#14532d';
+            ctx.lineWidth = 2.5;
+            ctx.beginPath();
+            ctx.moveTo(-r * 0.65, -r * 0.48);
+            ctx.lineTo(-r * 0.25, -r * 0.36);
+            ctx.moveTo(r * 0.65, -r * 0.48);
+            ctx.lineTo(r * 0.25, -r * 0.36);
+            ctx.stroke();
+        }
+
+        ctx.restore();
+    }
+
+    function drawBirdCharacter(x, y, angle, spec, isFlying) {
+        const r = spec.radius;
+        const key = spec.key || Object.keys(BIRD_TYPES).find(k => BIRD_TYPES[k].color === spec.color) || 'red';
+
+        ctx.save();
+        ctx.translate(x, y);
+        ctx.rotate(angle);
+
+        ctx.fillStyle = '#1e293b';
+        ctx.beginPath();
+        ctx.moveTo(-r + 2, -2);
+        ctx.lineTo(-r - 11, -9);
+        ctx.lineTo(-r - 8, 0);
+        ctx.lineTo(-r - 12, 8);
+        ctx.lineTo(-r + 2, 4);
+        ctx.closePath();
+        ctx.fill();
+
+        ctx.fillStyle = spec.color;
+        ctx.strokeStyle = '#1e293b';
+        ctx.lineWidth = 2.5;
+
+        if (key === 'yellow') {
+            ctx.beginPath();
+            ctx.moveTo(0, -r - 4);
+            ctx.lineTo(r + 3, r - 2);
+            ctx.lineTo(-r - 3, r - 2);
+            ctx.closePath();
+            ctx.fill();
+            ctx.stroke();
+        } else {
+            ctx.beginPath();
+            ctx.arc(0, 0, r, 0, Math.PI * 2);
+            ctx.fill();
+            ctx.stroke();
+        }
+
+        if (key === 'black') {
+            ctx.strokeStyle = '#facc15';
+            ctx.lineWidth = 3;
+            ctx.beginPath();
+            ctx.moveTo(0, -r);
+            ctx.quadraticCurveTo(6, -r - 10, 11, -r - 7);
+            ctx.stroke();
+
+            ctx.fillStyle = '#ef4444';
+            ctx.beginPath();
+            ctx.arc(11, -r - 7, 3.5, 0, Math.PI * 2);
+            ctx.fill();
+        }
+
+        ctx.fillStyle = spec.belly;
+        ctx.beginPath();
+        ctx.arc(2, r * 0.45, r * 0.55, Math.PI, 0, true);
+        ctx.fill();
+
+        ctx.fillStyle = '#ffffff';
+        ctx.beginPath();
+        ctx.arc(r * 0.34, -r * 0.14, r * 0.24, 0, Math.PI * 2);
+        ctx.fill();
+
+        ctx.fillStyle = '#0f172a';
+        ctx.beginPath();
+        ctx.arc(r * 0.42, -r * 0.14, r * 0.11, 0, Math.PI * 2);
+        ctx.fill();
+
+        ctx.strokeStyle = '#0f172a';
+        ctx.lineWidth = 3.5;
+        ctx.lineCap = 'round';
+        ctx.beginPath();
+        ctx.moveTo(r * 0.08, -r * 0.42);
+        ctx.lineTo(r * 0.62, -r * 0.26);
+        ctx.stroke();
+
+        ctx.fillStyle = '#f97316';
+        ctx.strokeStyle = '#7c2d12';
+        ctx.lineWidth = 1.8;
+        ctx.beginPath();
+        ctx.moveTo(r * 0.48, -r * 0.04);
+        ctx.lineTo(r * 1.12, r * 0.14);
+        ctx.lineTo(r * 0.48, r * 0.32);
+        ctx.closePath();
+        ctx.fill();
+        ctx.stroke();
+
+        ctx.restore();
+    }
+
+    // --- FŐ ANIMÁCIÓS CIKLUS ---
+    let lastTime = performance.now();
+    function gameLoop(now) {
+        const dt = now - lastTime;
+        lastTime = now;
+
+        updateGame(dt);
+        drawScene();
+
+        requestAnimationFrame(gameLoop);
+    }
+
+    // Indítás
+    resizeCanvas();
+    loadLevel(0);
+    requestAnimationFrame(gameLoop);
+};
+</script>
+</body>
+</html>
