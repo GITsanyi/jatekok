@@ -575,39 +575,44 @@ function bindVp(){
 }
 
 /* ---------- Húzás a tartóból ---------- */
+// A húzás állapota közös, az ablak figyeli, így akkor sem ragad be, ha közben frissül a képernyő.
+let DR=null,renderWaiting=false;
+const killGhosts=()=>document.querySelectorAll('.ghosttile').forEach(g=>g.remove());
 function bindRack(){
   const rack=$('rack');if(!rack||rack._b)return;rack._b=1;
-  let d=null;
   rack.addEventListener('pointerdown',e=>{
     const t=e.target.closest('[data-t]');if(!t)return;
-    e.preventDefault();try{rack.setPointerCapture(e.pointerId)}catch(_){}
-    d={tid:+t.dataset.t,x:e.clientX,y:e.clientY,g:null,id:e.pointerId};
+    e.preventDefault();killGhosts();
+    DR={tid:+t.dataset.t,x:e.clientX,y:e.clientY,g:null,id:e.pointerId};
   });
-  rack.addEventListener('pointermove',e=>{
-    if(!d||e.pointerId!==d.id)return;
-    if(!d.g&&Math.hypot(e.clientX-d.x,e.clientY-d.y)>6){
-      if(S.swap)return;
-      const tl=R.tiles[d.tid];d.g=document.createElement('div');d.g.className='tile ghosttile'+(tl.ch.length>1?' long':'')+(tl.b?' blank':'');d.g.innerHTML=tileInner(tl.ch,tl.v);document.body.appendChild(d.g);
-    }
-    if(d.g){d.g.style.left=e.clientX+'px';d.g.style.top=e.clientY+'px'}
-  });
-  const end=e=>{
-    if(!d||e.pointerId!==d.id)return;const dd=d;d=null;
-    if(dd.g){dd.g.remove();
-      if(e.type!=='pointerup')return;
-      const el=document.elementFromPoint(e.clientX,e.clientY);
-      const c=el&&el.closest&&el.closest('#bd [data-i]');
-      if(c){placeTile(dd.tid,+c.dataset.i);return}
-      const rt=el&&el.closest&&el.closest('#rack [data-t]');
-      if(rt){const a=S.order.indexOf(dd.tid),b=S.order.indexOf(+rt.dataset.t);if(a>=0&&b>=0&&a!==b){const o=S.order.slice();o.splice(a,1);o.splice(b,0,dd.tid);S.order=o;save();render()}}
-      return;
-    }
-    if(e.type!=='pointerup')return;
-    if(S.swap){S.swap=S.swap.includes(dd.tid)?S.swap.filter(x=>x!==dd.tid):[...S.swap,dd.tid];render();return}
-    S.sel=S.sel===dd.tid?null:dd.tid;S.hint='';Snd.play('click');render();
-  };
-  rack.addEventListener('pointerup',end);rack.addEventListener('pointercancel',end);
 }
+addEventListener('pointermove',e=>{
+  const d=DR;if(!d||e.pointerId!==d.id)return;
+  if(!d.g&&Math.hypot(e.clientX-d.x,e.clientY-d.y)>6){
+    if(S.swap||!R)return;
+    const tl=R.tiles[d.tid];d.g=document.createElement('div');d.g.className='tile ghosttile'+(tl.ch.length>1?' long':'')+(tl.b?' blank':'');d.g.innerHTML=tileInner(tl.ch,tl.v);document.body.appendChild(d.g);
+  }
+  if(d.g){e.preventDefault();d.g.style.left=e.clientX+'px';d.g.style.top=e.clientY+'px'}
+},{passive:false});
+function dragEnd(e){
+  const dd=DR;if(!dd||e.pointerId!==dd.id)return;DR=null;
+  killGhosts();
+  const flush=()=>{if(renderWaiting){renderWaiting=false;render()}};
+  if(e.type!=='pointerup'){flush();return}
+  if(dd.g){
+    const el=document.elementFromPoint(e.clientX,e.clientY);
+    const c=el&&el.closest&&el.closest('#bd [data-i]');
+    if(c){renderWaiting=false;placeTile(dd.tid,+c.dataset.i);return}
+    const rt=el&&el.closest&&el.closest('#rack [data-t]');
+    if(rt){const a=S.order.indexOf(dd.tid),b=S.order.indexOf(+rt.dataset.t);if(a>=0&&b>=0&&a!==b){const o=S.order.slice();o.splice(a,1);o.splice(b,0,dd.tid);S.order=o;save()}}
+    renderWaiting=false;render();return;
+  }
+  renderWaiting=false;
+  if(S.swap){S.swap=S.swap.includes(dd.tid)?S.swap.filter(x=>x!==dd.tid):[...S.swap,dd.tid];render();return}
+  S.sel=S.sel===dd.tid?null:dd.tid;S.hint='';Snd.play('click');render();
+}
+addEventListener('pointerup',dragEnd);addEventListener('pointercancel',dragEnd);
+addEventListener('blur',()=>{DR=null;killGhosts()});
 
 /* ---------- Megjelenítés ---------- */
 const tileInner=(ch,v)=>`<span class="ch">${esc(ch||' ')}</span>${v?`<span class="v">${v}</span>`:''}`;
@@ -784,20 +789,23 @@ function events(){
       const n=S.G.order.length,me=S.G.order.indexOf(myId);
       if(me===0){fx('Te kezdesz!','',true);buzz([150,80,150])}
       else if(me>0)fx(`${me} van előtted`,`${esc(nameOf(S.G.order[0]))} kezd.`,false);
-      Snd.say('pity pity','pity',.3);
+      Snd.play('pity',.3);
     }
     return;
   }
   if(R.t>prevT){
     const L=R.last;
     if(L){
-      if(L.k==='play'){
+      if(L.k==='play'&&L.pid===myId){
         const s=L.score;
-        if(s>=30)Snd.say('ho-ho-ho!','hoho');else if(s>=15)Snd.say('nesze!','nesze');else if(s>=8)Snd.say('hi-hi-hi','hihi');else Snd.say('pff','pff');
-      }else Snd.say('pff','pff');
+        const pick=a=>a[Math.floor(Math.random()*a.length)];
+        let w=s>=30?['no','hoho']:s>=15?['hopp','nesze']:s>=8?['la-la-la','hihi']:[pick(['pff','zsákfos']),'pff'];
+        if(Math.random()<.25)w=['kész',w[1]];
+        Snd.say(w[0],w[1]);
+      }else if(L.k==='play')Snd.play('place');
     }
     const now=myRack(),old=new Set(prevRack||[]);
-    if(now.some(x=>!old.has(x))&&L&&L.pid===myId)Snd.say('pity pity','pity',1.3);
+    if(now.some(x=>!old.has(x))&&L&&L.pid===myId)Snd.play('pity',1.6);
   }
   if(myTurn()&&!myTurnPrev&&R.t!==prevT){Snd.play('turn',.8);buzz([80,60,80]);S.layer='live'}
   if(R.over&&shownOver!==gid&&R.t!==prevT){
@@ -816,6 +824,7 @@ function fx(big,name,confetti,sub){
 }
 
 function render(){
+  if(DR){renderWaiting=true;return}
   const inRoom=S.screen==='room';
   $('leave').hidden=!inRoom;
   $('hcode').hidden=!inRoom;$('hcode').textContent=S.code||'';
@@ -829,7 +838,7 @@ $('leave').onclick=leave;
 const SPK='<svg width="20" height="20" viewBox="0 0 24 24" aria-hidden="true" style="vertical-align:-4px"><path d="M4 9h4l5-4v14l-5-4H4z" fill="currentColor"/>';
 const sndBtn=()=>{const b=$('snd');b.innerHTML=Snd.on?SPK+'<path d="M16 8.5a5 5 0 0 1 0 7M18.5 6a8.5 8.5 0 0 1 0 12" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"/></svg> Hang':SPK+'<path d="M16 9l6 6M22 9l-6 6" stroke="currentColor" stroke-width="2" stroke-linecap="round"/></svg> Néma';
   b.setAttribute('aria-pressed',String(Snd.on));b.classList.toggle('ghost',Snd.on)};
-$('snd').onclick=()=>{Snd.on=!Snd.on;LS.set('sc:snd',Snd.on);Snd.init();sndBtn();if(Snd.on)Snd.say('pity pity','pity')};sndBtn();
+$('snd').onclick=()=>{Snd.on=!Snd.on;LS.set('sc:snd',Snd.on);Snd.init();sndBtn();if(Snd.on)Snd.play('click')};sndBtn();
 addEventListener('resize',()=>applyZ());
 if(/[?&]debug/.test(location.search))window.__sc={get S(){return S},get R(){return R},evaluate,sim,buildTiles,get peers(){return peers}};
 
