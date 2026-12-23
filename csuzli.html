@@ -126,10 +126,11 @@ const BIRD={r:{n:'Piros',c:'#e8443a',r:19,d:.006},y:{n:'Sárga',c:'#ffcf2e',r:17
 const KING_R=44,PIG_R=22,MAX_PIGS=8;
 const KING_PXS=22;                       // a király kezdősebessége (képpont/másodperc)
 const MAXPULL=120;
-const CAT={ground:1,block:2,pig:4,king:8,bird:16};
+const CAT={ground:1,block:2,pig:4,king:8,bird:16,pfly:32};
 // A legnagyobb lövés a pálya 2/3-áig ér (a csúzlitól mérve)
 function rangeAt(v){let best=0;for(let a=15;a<=70;a++){const t=a*Math.PI/180;let x=0,y=0,vx=v*Math.cos(t),vy=-v*Math.sin(t);for(let i=0;i<3000;i++){vy+=ACC;x+=vx;y+=vy;if(y>GY-POUCH_Y)break}if(x>best)best=x}return best}
-const VMAX=(()=>{let lo=4,hi=40;for(let i=0;i<30;i++){const m=(lo+hi)/2;if(rangeAt(m)<W*2/3)lo=m;else hi=m}return lo})();
+const vFor=D=>{let lo=4,hi=40;for(let i=0;i<30;i++){const m=(lo+hi)/2;if(rangeAt(m)<D)lo=m;else hi=m}return lo};
+const VMAX=vFor(W*2/3),VMAXP=vFor(W*3/4); // madár: a pálya 2/3-áig, malac: 3/4-éig
 
 /* ================= A játék (a szobanyitó telefonján és gyakorláskor fut) ================= */
 const M=window.Matter;
@@ -137,24 +138,26 @@ let G=null;
 function kingSpd(g){const min=Math.max(0,(g.k-g.startK)/3600);return KING_PXS*(1+.12*Math.floor(min))/60} // percenként 12%-kal gyorsul
 function pigLvl(g){return 1+.18*Math.floor(Math.max(0,(g.k-g.startK)/3600))} // a malacok másfélszer olyan gyorsan gyorsulnak
 function lvl(g){return 1+.12*Math.floor(Math.max(0,(g.k-g.startK)/3600))}
+const CASTLE={x:800,y:170,w:220,h:140};   // az égi disznóól
+const inCastle=(x,y)=>Math.abs(x-CASTLE.x)<CASTLE.w/2&&Math.abs(y-CASTLE.y)<CASTLE.h/2;
 function newGame({names,ids,ai}){
   const E=M.Engine.create();E.gravity.y=1;E.positionIterations=8;E.velocityIterations=6;
   const g={gid:rid(),E,k:0,startK:180,ph:'count',names,ids,ai:!!ai,birds:[],pigs:[],blocks:[],king:null,sl:[0,0],sc:[0,0],win:-1,
-    reload:[0,0],rm:[],ev:[],evSeq:0,nextId:1,nextPig:240,aiNext:300,rebuildAt:[0,0],kc:0};
+    reload:[0,0],rm:[],ev:[],evSeq:0,nextId:1,nextPig:360,aiNext:300,rebuildAt:[0,0]};
   const st={isStatic:true,friction:1,collisionFilter:{category:CAT.ground,mask:0xffff}};
   M.World.add(E.world,[
     M.Bodies.rectangle(W/2,GY+60,W*3,120,{...st,label:'ground'}),
     M.Bodies.rectangle(-40,H/2-600,80,H+1600,{...st,label:'wall'}),
     M.Bodies.rectangle(W+40,H/2-600,80,H+1600,{...st,label:'wall'})]);
   // madarak: mindkét csúzlinál piros, sárga, kék, fekete
-  [0,1].forEach(s=>['r','y','b','k'].forEach((c,i)=>g.birds.push({id:g.nextId++,c,st:'home',side:s,tgt:s,own:s,x:SLX[s],y:GY-BIRD[c].r,qt:i,used:false})));
+  [0,1].forEach(s=>['r','y','b','k'].forEach((c,i)=>g.birds.push({id:g.nextId++,c,st:'home',side:s,tgt:s,own:s,x:SLX[s],y:GY-BIRD[c].r,qt:i-10,used:false})));
   // király
-  const kb=M.Bodies.circle(W/2,GY-KING_R,KING_R,{density:.02,friction:.4,frictionAir:.01,restitution:0,label:'king',collisionFilter:{category:CAT.king,mask:CAT.ground|CAT.block|CAT.bird}});
+  const kb=M.Bodies.circle(W/2,GY-KING_R,KING_R,{density:.02,friction:.4,frictionAir:.01,restitution:0,label:'king',collisionFilter:{category:CAT.king,mask:CAT.ground|CAT.block|CAT.bird|CAT.pfly}});
   M.Body.setInertia(kb,Infinity);
-  g.king={body:kb,dir:0,turnCd:0};kb.plugin={k:'king',e:g.king};
+  g.king={body:kb,dir:0,turnCd:0,push:0};kb.plugin={k:'king',e:g.king};
   M.World.add(E.world,kb);
   buildTower(g,0,false);buildTower(g,1,false);
-  for(let i=0;i<3;i++)spawnPig(g,-60-i*140);
+  for(let i=0;i<3;i++)addSkyPig(g,g.startK-100+i*45);
   M.Events.on(E,'collisionStart',ev=>onCollide(g,ev));
   return g;
 }
@@ -166,14 +169,19 @@ function buildTower(g,s,drop){
     const e={id:g.nextId++,w,h,m,hp:m==='s'?50:22,max:m==='s'?50:22,own:-1,body:b,tw:s};b.plugin={k:'block',e};g.blocks.push(e);M.World.add(g.E.world,b)};
   mk(cx-45,GY-60,22,120,'w');mk(cx+45,GY-60,22,120,'w');mk(cx,GY-131,140,22,'w');mk(cx,GY-162,40,40,'s');
 }
-function spawnPig(g,yOff){
-  const helm=Math.random()<.3,r=helm?PIG_R+2:PIG_R;
-  const x=W*2/5+Math.random()*W/5;
-  const b=M.Bodies.circle(x,(yOff??-40),r,{density:.002,friction:.3,frictionAir:.01,restitution:.1,label:'pig',collisionFilter:{category:CAT.pig,mask:CAT.ground|CAT.bird}});
-  M.Body.setInertia(b,Infinity);
-  const p={id:g.nextId++,t:helm?'h':'n',lives:helm?2:1,dir:Math.random()<.5?-1:1,body:b,r,kt:0,lastX:x,born:g.k,cd:0,landed:false};
-  b.plugin={k:'pig',e:p};g.pigs.push(p);M.World.add(g.E.world,b);
+// malac állapotai: sky = alszik az égi ólban, walk = sétál, q = sorban áll a csúzlinál, fly = kilőtték
+function addSkyPig(g,until){const helm=Math.random()<.3;g.pigs.push({id:g.nextId++,t:helm?'h':'n',lives:helm?2:1,dir:1,body:null,r:helm?PIG_R+2:PIG_R,st:'sky',until,kt:0,cd:0,landed:false,x:CASTLE.x,y:CASTLE.y})}
+function pigBody(g,p,x,y,fly){
+  const b=M.Bodies.circle(x,y,p.r,{density:.002,friction:.3,frictionAir:fly?0:.01,restitution:fly?.3:.1,label:'pig',
+    collisionFilter:fly?{category:CAT.pfly,mask:CAT.ground|CAT.block|CAT.king}:{category:CAT.pig,mask:CAT.ground|CAT.bird}});
+  M.Body.setInertia(b,Infinity);b.plugin={k:'pig',e:p};p.body=b;M.World.add(g.E.world,b);return b;
 }
+function dropPig(g,p){
+  p.st='walk';p.landed=false;p.dir=Math.random()<.5?-1:1;p.kt=0;
+  pigBody(g,p,CASTLE.x+(Math.random()-.5)*60,CASTLE.y+CASTLE.h/2+p.r);
+  evt(g,'drop',CASTLE.x,CASTLE.y+40);
+}
+function unbody(g,p){if(p.body){p.x=p.body.position.x;p.y=p.body.position.y;M.World.remove(g.E.world,p.body);p.body=null}}
 const relSpeed=(a,b)=>Math.hypot(a.velocity.x-b.velocity.x,a.velocity.y-b.velocity.y);
 function onCollide(g,ev){
   for(const pr of ev.pairs){
@@ -182,25 +190,27 @@ function onCollide(g,ev){
     const rel=relSpeed(A,B);
     const get=k=>ka===k?A:kb===k?B:null;
     const bird=get('bird'),pig=get('pig'),king=get('king'),block=get('block');
+    const pe=pig&&pig.plugin.e,ground=ka==='ground'||kb==='ground';
     if(bird){
       const be=bird.plugin.e;
       if(be.hitAt==null)be.hitAt=g.k;
-      if(pig&&rel>2.8){hitPig(g,pig.plugin.e,be.own,1);if(be.c!=='k')evt(g,'chirp',bird.position.x,bird.position.y)}
+      if(pig&&pe.st==='walk'&&rel>2.8){hitPig(g,pe,be.own,1);if(be.c!=='k')evt(g,'chirp',bird.position.x,bird.position.y)}
       else if(king&&rel>2.2){turnKing(g,bird.velocity.x>0?1:-1,bird.position.x,bird.position.y)}
       else if(block){const bl=block.plugin.e;bl.hp-=rel*(BIRD[be.c].r/18)*1.3;bl.own=be.own;if(rel>3)evt(g,'knock',block.position.x,block.position.y,bl.m)}
-      else if(ka===kb){}
-    }else if(pig&&block){
-      const bl=block.plugin.e;pig.plugin.e.landed=true;
-      if(rel>4.2)hitPig(g,pig.plugin.e,bl.own,1);
-    }else if(block&&(ka==='ground'||kb==='ground'||(ka==='block'&&kb==='block'))){
+    }else if(pig&&pe.st==='fly'){
+      // a kilőtt malac nem bántja a malacokat, de a királyt és az elemeket eltalálja
+      if(pe.hitAt==null)pe.hitAt=g.k;
+      if(king&&rel>2.2)turnKing(g,pig.velocity.x>0?1:-1,pig.position.x,pig.position.y);
+      else if(block){const bl=block.plugin.e;bl.hp-=rel*1.2;bl.own=pe.own;if(rel>3)evt(g,'knock',block.position.x,block.position.y,bl.m)}
+    }else if(block&&(ground||(ka==='block'&&kb==='block'))){
       if(rel>4.5){if(ka==='block')A.plugin.e.hp-=(rel-4.5)*1.4;if(kb==='block')B.plugin.e.hp-=(rel-4.5)*1.4;evt(g,'knock',block.position.x,block.position.y,block.plugin.e.m)}
-    }else if(pig&&(ka==='ground'||kb==='ground')){
-      const p=pig.plugin.e;if(!p.landed){p.landed=true;if(g.ph==='play')evt(g,'oink',pig.position.x,pig.position.y,p.t)}
+    }else if(pig&&ground){
+      if(!pe.landed){pe.landed=true;if(g.ph==='play')evt(g,'oink',pig.position.x,pig.position.y,pe.t)}
     }
   }
 }
 function hitPig(g,p,own,dmg){
-  if(p.dead||p.cd>g.k)return;
+  if(p.dead||p.st!=='walk'||!p.body||p.cd>g.k)return;
   p.cd=g.k+15;p.lives-=dmg;
   if(p.lives<=0){
     p.dead=true;g.rm.push(p.body);
@@ -214,26 +224,33 @@ function hitPig(g,p,own,dmg){
 function turnKing(g,dir,x,y){
   const K=g.king;if(g.ph!=='play'||!dir||K.turnCd>g.k)return;
   K.turnCd=g.k+12;K.hit=g.k;
-  if(dir!==K.dir){K.dir=dir;evt(g,'turn',K.body.position.x,K.body.position.y-KING_R,dir)}
-  else evt(g,'bonk',x,y);
+  const kp=K.body.position;
+  if(dir!==K.dir){K.dir=dir;evt(g,'turn',kp.x,kp.y-KING_R,dir)}
+  else{K.push+=18;evt(g,'bonk',x,y)}          // már távolodik: fél madárnyit előre lökődik
+  const r=Math.random();
+  if(r<.1)evt(g,'fart',kp.x-K.dir*KING_R,kp.y+10);
+  else if(r<.2)evt(g,'roink',kp.x,kp.y-KING_R-20);
 }
-function loadedBird(g,s){
-  if(g.k<g.reload[s]||g.ph==='over')return null;
-  let best=null;for(const b of g.birds)if(b.st==='home'&&b.side===s&&(!best||b.qt<best.qt))best=b;
-  return best;
-}
+function ammo(g,s){return[...g.birds.filter(b=>b.st==='home'&&b.side===s),...g.pigs.filter(p=>p.st==='q'&&p.side===s)].sort((a,b)=>a.qt-b.qt)}
+function loadedAmmo(g,s){if(g.k<g.reload[s]||g.ph==='over')return null;return ammo(g,s)[0]||null}
 function shoot(g,s,nx,ny){
   if(g.ph!=='play')return false;
-  const b=loadedBird(g,s);if(!b)return false;
+  const b=loadedAmmo(g,s);if(!b)return false;
   let m=Math.hypot(nx,ny);if(!(m>0.12))return false;if(m>1){nx/=m;ny/=m}
-  const R=BIRD[b.c].r;
-  const body=M.Bodies.circle(SLX[s],POUCH_Y,R,{density:BIRD[b.c].d,friction:.6,frictionAir:0,restitution:.35,label:'bird',collisionFilter:{category:CAT.bird,mask:CAT.ground|CAT.block|CAT.pig|CAT.king}});
-  body.plugin={k:'bird',e:b};
-  M.World.add(g.E.world,body);
-  M.Body.setVelocity(body,{x:nx*VMAX,y:ny*VMAX});
-  Object.assign(b,{st:'fly',own:s,body,t0:g.k,hitAt:null,used:false});
+  if(b.c){
+    const R=BIRD[b.c].r;
+    const body=M.Bodies.circle(SLX[s],POUCH_Y,R,{density:BIRD[b.c].d,friction:.6,frictionAir:0,restitution:.35,label:'bird',collisionFilter:{category:CAT.bird,mask:CAT.ground|CAT.block|CAT.pig|CAT.king}});
+    body.plugin={k:'bird',e:b};
+    M.World.add(g.E.world,body);
+    M.Body.setVelocity(body,{x:nx*VMAX,y:ny*VMAX});
+    Object.assign(b,{st:'fly',own:s,body,t0:g.k,hitAt:null,used:false});
+  }else{
+    const body=pigBody(g,b,SLX[s],POUCH_Y,true);
+    M.Body.setVelocity(body,{x:nx*VMAXP,y:ny*VMAXP});
+    Object.assign(b,{st:'fly',own:s,t0:g.k,hitAt:null,landed:true});
+  }
   g.reload[s]=g.k+40;
-  evt(g,'launch',SLX[s],POUCH_Y,s);
+  evt(g,'launch',SLX[s],POUCH_Y,s,b.c?0:1);
   return true;
 }
 function ability(g,s){
@@ -253,7 +270,7 @@ function ability(g,s){
 }
 function explode(g,b){
   const c=b.body.position,R=150;b.used=true;
-  for(const p of g.pigs){if(p.dead)continue;const d=Math.hypot(p.body.position.x-c.x,p.body.position.y-c.y);
+  for(const p of g.pigs){if(p.dead||p.st!=='walk'||!p.body)continue;const d=Math.hypot(p.body.position.x-c.x,p.body.position.y-c.y);
     if(d<R){hitPig(g,p,b.own,d<95?2:1);if(!p.dead){const f=9*(1-d/R);M.Body.setVelocity(p.body,{x:(p.body.position.x-c.x)/(d||1)*f,y:-f});p.kt=g.k+45}}}
   for(const bl of g.blocks){const d=Math.hypot(bl.body.position.x-c.x,bl.body.position.y-c.y);
     if(d<R+30){bl.hp-=40*(1-d/(R+30))+8;bl.own=b.own;const f=12*(1-d/(R+30));M.Body.setVelocity(bl.body,{x:bl.body.velocity.x+(bl.body.position.x-c.x)/(d||1)*f,y:bl.body.velocity.y-f});M.Body.setAngularVelocity(bl.body,(Math.random()-.5)*.3)}}
@@ -285,7 +302,7 @@ function rebalance(g){
     for(const b of cands){
       if(have>=2)break;
       if(spare<=0)break;
-      if(b.st==='home'){if(loadedBird(g,o)===b&&otherHome.length>1)continue;b.st='walk';b.daze=0}
+      if(b.st==='home'){if(loadedAmmo(g,o)===b&&otherHome.length>1)continue;b.st='walk';b.daze=0}
       spare--;b.tgt=s;have++;
     }
   }
@@ -300,25 +317,36 @@ function step(g){
   const play=g.ph==='play';
   // király
   const K=g.king,kb=K.body,ks=kingSpd(g);
-  if(play&&g.ph!=='over'){const vx=kb.velocity.x+(K.dir*ks-kb.velocity.x)*.25;M.Body.setVelocity(kb,{x:vx,y:kb.velocity.y})}
+  if(play){const vx=kb.velocity.x+(K.dir*ks-kb.velocity.x)*.25;M.Body.setVelocity(kb,{x:vx,y:kb.velocity.y});
+    if(K.push>0){const d=Math.min(3,K.push);K.push-=d;M.Body.translate(kb,{x:K.dir*d,y:0})}}
   else M.Body.setVelocity(kb,{x:kb.velocity.x*.8,y:kb.velocity.y});
-  // malacok
-  if(play){
-    if(g.k>=g.nextPig){if(g.pigs.filter(p=>!p.dead).length<MAX_PIGS)spawnPig(g);g.nextPig=g.k+120+Math.floor(Math.random()*150)}
-  }
+  // új malac az égi ólból
+  if(play&&g.k>=g.nextPig){if(g.pigs.filter(p=>!p.dead).length<MAX_PIGS)addSkyPig(g,g.k);g.nextPig=g.k+120+Math.floor(Math.random()*150)}
   for(const p of g.pigs){
-    if(p.dead)continue;const b=p.body;
+    if(p.dead||p.st==='q')continue;
+    if(p.st==='sky'){if(g.ph!=='over'&&g.k>=p.until)dropPig(g,p);continue}
+    const b=p.body;
+    if(p.st==='fly'){
+      if(inCastle(b.position.x,b.position.y)){unbody(g,p);p.st='sky';p.until=g.k+600;evt(g,'castle',CASTLE.x,CASTLE.y-40);continue}
+      const v=Math.hypot(b.velocity.x,b.velocity.y);
+      if((p.hitAt!=null&&(g.k-p.hitAt>80||v<.5))||g.k-p.t0>420){
+        // földet ért: visszasétál a csúzlihoz, ahonnan kilőtték
+        b.collisionFilter={category:CAT.pig,mask:CAT.ground|CAT.bird,group:0};b.frictionAir=.01;
+        p.st='walk';p.landed=true;p.kt=g.k+20;p.dir=Math.sign(SLX[p.own]-b.position.x)||1;
+      }
+      continue;
+    }
+    if(b.position.y>H+200){hitPig(g,p,-1,9);continue}
     if(g.k<p.kt||!p.landed)continue;
     const spd=KING_PXS/60*pigLvl(g)*(p.t==='n'?1.2:1.5);
     if(play&&Math.abs(b.velocity.y)<1.2)M.Body.setVelocity(b,{x:b.velocity.x+(p.dir*spd-b.velocity.x)*.3,y:b.velocity.y});
-    if(b.position.x<SLX[0]+60)p.dir=1;else if(b.position.x>SLX[1]-60)p.dir=-1;
-    if(g.k%30===0){if(play&&Math.abs(b.position.x-p.lastX)<spd*6&&g.k-p.kt>40)p.dir*=-1;p.lastX=b.position.x}
-    if(b.position.y>H+200)hitPig(g,p,-1,9);
+    // a csúzlihoz érve beáll a sorba
+    for(const s of[0,1])if((s===0?b.position.x<=SLX[0]+20:b.position.x>=SLX[1]-20)&&p.dir===(s?1:-1)){unbody(g,p);p.st='q';p.side=s;p.qt=g.k;evt(g,'home',SLX[s],GY-30,s);break}
   }
   M.Engine.update(E,TICK);
   // a tereptárgyak nem akadályozzák a malacokat, de a lezuhanó elem eltalálja őket
   const fast=g.blocks.filter(b=>Math.hypot(b.body.velocity.x,b.body.velocity.y)>4.2).map(b=>b.body);
-  if(fast.length)for(const p of g.pigs){if(p.dead)continue;for(const c of M.Query.collides(p.body,fast)){const bb=c.bodyA===p.body?c.bodyB:c.bodyA;hitPig(g,p,bb.plugin.e.own,1);break}}
+  if(fast.length)for(const p of g.pigs){if(p.dead||p.st!=='walk'||!p.body)continue;for(const c of M.Query.collides(p.body,fast)){const bb=c.bodyA===p.body?c.bodyB:c.bodyA;hitPig(g,p,bb.plugin.e.own,1);break}}
   if(g.rm.length){g.rm.forEach(b=>M.World.remove(E.world,b));g.rm=[]}
   // csúzli ledöntése
   if(play){
@@ -340,12 +368,14 @@ function step(g){
       const r=BIRD[b.c].r;b.y=GY-r;b.ang=0;
       if(g.k<b.daze)continue;
       const dx=SLX[b.tgt]-b.x,sp=ks*(b.c==='y'?1.3:1);
-      if(Math.abs(dx)<=sp+.5){b.st='home';b.side=b.tgt;b.x=SLX[b.tgt];b.qt=g.k+1e6;evt(g,'home',b.x,b.y,b.side);continue}
+      if(Math.abs(dx)<=sp+.5){b.st='home';b.side=b.tgt;b.x=SLX[b.tgt];b.qt=g.k;evt(g,'home',b.x,b.y,b.side);continue}
       b.x+=Math.sign(dx)*sp;
-      if(!(b.imm>g.k))for(const p of g.pigs){if(p.dead||!p.landed)continue;const pp=p.body.position;if(Math.abs(pp.x-b.x)<r+p.r&&Math.abs(pp.y-b.y)<r+p.r+6){b.daze=g.k+60;b.imm=g.k+120;evt(g,'daze',b.x,b.y-r);break}}
+      // sétáló vagy repülő malaccal ütközve 1 másodpercre elkábul
+      if(!(b.imm>g.k))for(const p of g.pigs){if(p.dead||!p.body||!(p.st==='fly'||p.landed))continue;const pp=p.body.position;if(Math.abs(pp.x-b.x)<r+p.r&&Math.abs(pp.y-b.y)<r+p.r+6){b.daze=g.k+60;b.imm=g.k+120;evt(g,'daze',b.x,b.y-r);break}}
     }
   }
   if(g.k%2===0)g.birds=g.birds.filter(b=>b.st!=='gone');
+  if(g.k%60===0)g.pigs=g.pigs.filter(p=>!p.dead);
   if(g.k%15===0)rebalance(g);
   // elemek
   for(const bl of g.blocks){
@@ -370,10 +400,10 @@ function finish(g,winner){
 }
 
 /* ---------- Gépi ellenfél (gyakorláskor a jobb oldal) ---------- */
-function aimFor(tx,ty,from){
-  let best=null;
+function aimFor(tx,ty,from,vm){
+  vm=vm||VMAX;let best=null;
   for(let p=.5;p<=1.001;p+=.05)for(let a=8;a<=78;a+=2){
-    const t=a*Math.PI/180,dir=tx<from?-1:1;let x=from,y=POUCH_Y,vx=dir*Math.cos(t)*VMAX*p,vy=-Math.sin(t)*VMAX*p,md=1e9;
+    const t=a*Math.PI/180,dir=tx<from?-1:1;let x=from,y=POUCH_Y,vx=dir*Math.cos(t)*vm*p,vy=-Math.sin(t)*vm*p,md=1e9;
     for(let i=0;i<400;i++){vy+=ACC;x+=vx;y+=vy;const d=Math.hypot(x-tx,y-ty);if(d<md)md=d;if(y>GY)break}
     const cost=md+a*.15;if(!best||cost<best.cost)best={cost,nx:dir*Math.cos(t)*p,ny:-Math.sin(t)*p};
   }
@@ -381,12 +411,13 @@ function aimFor(tx,ty,from){
 }
 function aiStep(g){
   const s=1;if(g.k<g.aiNext)return;
-  const b=loadedBird(g,s);if(!b){g.aiNext=g.k+20;return}
+  const b=loadedAmmo(g,s);if(!b){g.aiNext=g.k+20;return}
   const K=g.king.body;let tx,ty;
-  const pigs=g.pigs.filter(p=>!p.dead&&p.landed);
-  if(g.king.dir===1||K.position.x>1050||!pigs.length||Math.random()<.35){tx=K.position.x+g.king.dir*kingSpd(g)*50;ty=K.position.y}
+  const pigs=g.pigs.filter(p=>!p.dead&&p.st==='walk'&&p.landed&&p.body);
+  if(!b.c&&Math.random()<.5){tx=CASTLE.x-100;ty=CASTLE.y+50}
+  else if(!b.c||g.king.dir===1||K.position.x>1050||!pigs.length||Math.random()<.35){tx=K.position.x+g.king.dir*kingSpd(g)*50;ty=K.position.y}
   else{const p=pigs[Math.floor(Math.random()*pigs.length)];tx=p.body.position.x+p.dir*kingSpd(g)*55;ty=p.body.position.y}
-  const sol=aimFor(tx,ty,SLX[s]);
+  const sol=aimFor(tx,ty,SLX[s],b.c?VMAX:VMAXP);
   if(sol){const err=(Math.random()-.5)*.17;const c=Math.cos(err),sn=Math.sin(err),f=1+(Math.random()-.5)*.06;
     shoot(g,s,(sol.nx*c-sol.ny*sn)*f,(sol.nx*sn+sol.ny*c)*f);
     if(b.c==='b'||b.c==='y'){const at=g.k+25+Math.floor(Math.random()*30);g.aiTap=at}}
@@ -397,16 +428,21 @@ function aiTapCheck(g){if(g.aiTap&&g.k>=g.aiTap){g.aiTap=0;ability(g,1)}}
 /* ---------- Állapotkép: ezt kapja a másik telefon, és ebből rajzol mindenki ---------- */
 const r1=v=>Math.round(v*10)/10,r2=v=>Math.round(v*100)/100;
 const STC={home:0,fly:1,shard:2,stun:3,walk:4};
+const PSTC={walk:0,q:1,fly:2};
 function snap(g,full){
-  const K=g.king.body,ld=[loadedBird(g,0),loadedBird(g,1)];
-  const homeIdx={};[0,1].forEach(s=>g.birds.filter(b=>b.st==='home'&&b.side===s&&b!==ld[s]).sort((a,b)=>a.qt-b.qt).forEach((b,i)=>homeIdx[b.id]=i));
+  const K=g.king.body,ld=[loadedAmmo(g,0),loadedAmmo(g,1)];
+  // sorban állók helye a csúzli mögött (madarak és malacok érkezési sorrendben)
+  const qp={};[0,1].forEach(s=>{const list=ammo(g,s).filter(a=>a!==ld[s]);const n=list.length,gap=Math.min(28,95/Math.max(1,n-1));
+    list.forEach((a,i)=>qp[a.id]=SLX[s]+(s?1:-1)*(42+i*gap))});
+  const pos=(a,r)=>a===ld[a.side]?[SLX[a.side],POUCH_Y]:[qp[a.id],GY-r];
   return{g:g.gid,k:g.k,ph:g.ph,cd:Math.max(0,g.startK-g.k),tm:Math.max(0,Math.floor(((g.ph==='over'?g.endK:g.k)-g.startK)/60)),lv:r2(lvl(g)),
     kg:[r1(K.position.x),r1(K.position.y),g.king.dir,g.king.hit||0],sl:g.sl,sc:g.sc,win:g.win,nm:g.names,ids:g.ids,ai:g.ai?1:0,
-    ld:ld.map(b=>b?b.id:0),
+    ld:ld.map(b=>b?b.id:0),zz:g.pigs.filter(p=>!p.dead&&p.st==='sky'&&g.k>g.startK).length,
     b:g.birds.filter(b=>b.st!=='gone').map(b=>{const c=STC[b.st]??0;let x=b.x,y=b.y;
-      if(b.st==='home'){if(b===ld[b.side]){x=SLX[b.side];y=POUCH_Y}else{const i=homeIdx[b.id]||0;x=SLX[b.side]+(b.side?1:-1)*(42+i*28);y=GY-BIRD[b.c].r}}
+      if(b.st==='home')[x,y]=pos(b,BIRD[b.c].r);
       return[b.id,b.c,r1(x),r1(y),r2(b.ang||0),c,b.side,b.tgt,b.used?1:0,b.own,(b.st==='walk'&&g.k<b.daze)||(b.st==='stun')?1:0]}),
-    p:g.pigs.filter(p=>!p.dead).map(p=>[p.id,r1(p.body.position.x),r1(p.body.position.y),p.t,p.dir,g.k<p.kt?1:0,p.landed?1:0]),
+    p:g.pigs.filter(p=>!p.dead&&p.st!=='sky').map(p=>{let x,y;if(p.st==='q')[x,y]=pos(p,p.r*.8);else{x=p.body.position.x;y=p.body.position.y}
+      return[p.id,r1(x),r1(y),p.t,p.dir,g.k<p.kt||p.st==='fly'?1:0,p.landed?1:0,PSTC[p.st],p.side??0]}),
     bl:g.blocks.map(b=>[b.id,r1(b.body.position.x),r1(b.body.position.y),r2(b.body.angle),b.w,b.h,b.m,Math.round(b.hp/b.max*10)]),
     ev:full?g.ev.slice(-30):g.ev.filter(e=>g.k-e[6]<60)};
 }
@@ -461,7 +497,11 @@ const Snd={ctx:null,on:LS.get('cs:snd')!==false,last:{},
       case'oink':this.oink(arg==='h'?.85:1.1);break;
       case'pop':this.noise(.18,{vol:.35,freq:2500,to:300});this.oink(1.5,.05);break;
       case'ding':this.tone(1250,.4,{type:'square',vol:.07});this.tone(1880,.35,{type:'triangle',vol:.08});break;
-      case'turn':this.oink(.7);this.tone(500,.25,{type:'triangle',vol:.12,at:.35,to:300});break;
+      case'turn':this.tone(140,.12,{type:'triangle',vol:.2,to:80});this.tone(600,.3,{type:'triangle',vol:.12,at:.12,to:300});break;
+      case'roink':this.oink(.75);break;
+      case'fart':for(let i=0;i<9;i++)this.tone(65+Math.random()*45,.08,{type:'sawtooth',vol:.28,lp:450,at:i*.05});this.noise(.5,{vol:.18,freq:320});break;
+      case'drop':this.tone(900,.25,{type:'sine',vol:.08,to:300});break;
+      case'castle':this.tone(130,.5,{type:'sawtooth',vol:.12,lp:400,to:95});this.tone(125,.5,{type:'sawtooth',vol:.1,lp:400,at:.7,to:90});break;
       case'bonk':this.tone(140,.12,{type:'triangle',vol:.2,to:80});break;
       case'knock':this.tone(arg==='s'?160:240,.08,{type:'triangle',vol:.14,to:arg==='s'?100:150});this.noise(.05,{vol:.12,freq:arg==='s'?900:1600});break;
       case'crack':this.noise(.25,{vol:.3,freq:arg==='s'?700:1800,to:200});break;
@@ -599,7 +639,7 @@ function doInput(side,o){
   if(!G)return;
   if(o.t==='shot')shoot(G,side,+o.x||0,+o.y||0);
   else if(o.t==='tap')ability(G,side);
-  else if(o.t==='sel'){const b=G.birds.find(b=>b.id===o.b&&b.st==='home'&&b.side===side);if(b){const mn=Math.min(...G.birds.filter(x=>x.st==='home'&&x.side===side).map(x=>x.qt));b.qt=mn-1}}
+  else if(o.t==='sel'){const q=ammo(G,side),b=q.find(x=>x.id===o.b);if(b&&q.length)b.qt=q[0].qt-1}
 }
 function send(o){
   if(S.screen==='solo'||S.host){doInput(mySide(),o);return}
@@ -618,7 +658,11 @@ function handleEvent(e,gid){
     case'chirp':Snd.play('chirp');break;
     case'oink':Snd.play('oink',a);if(Math.random()<.4)fx('Röf!','#ff6f9c',26);break;
     case'ding':Snd.play('ding');fx('Kling!','#9aa7b4',28);break;
-    case'turn':Snd.play('turn');fx('RÖF! Hátraarc!','#d6336c',38);break;
+    case'turn':Snd.play('turn');fx('Hátraarc!','#d6336c',38);break;
+    case'roink':Snd.play('roink');fx('RÖF!','#ff6f9c',40);break;
+    case'fart':Snd.play('fart');fx('Pfrrr!','#7d8f2a',38);for(let i=0;i<9;i++)FX.push({x,y,p:1,vx:(Math.random()-.5)*2.5,vy:-Math.random()*1.5-.3,t:now,col:'#b7c25e'});break;
+    case'drop':Snd.play('drop');break;
+    case'castle':Snd.play('castle');fx('Jó éjt! Zzz','#7b5cff',34);break;
     case'bonk':Snd.play('bonk');break;
     case'knock':Snd.play('knock',a);break;
     case'crack':Snd.play('crack',a);for(let i=0;i<8;i++)FX.push({x,y,p:1,vx:(Math.random()-.5)*7,vy:-Math.random()*6,t:now,col:a==='s'?'#9aa3ad':'#b77b3e'});break;
@@ -679,6 +723,22 @@ function drawSky(c,t){
   // felhők
   for(let i=0;i<6;i++){const sp=8+i*3,x=((i*311+t/1000*sp)%(W+400))-200,y=60+((i*97)%180),s=.7+(i%3)*.3;
     c.fillStyle='#ffffffdd';[[0,0,30],[28,-12,26],[55,0,30],[26,10,24]].forEach(([dx,dy,r])=>circ(c,x+dx*s,y+dy*s,r*s,'#ffffffdd'))}
+}
+function drawCastle(c,t,zz){
+  // égi disznóól: felhőn lebegő rózsaszín kastély
+  const x=CASTLE.x,y=CASTLE.y+Math.sin(t/900)*5;
+  c.save();c.translate(x,y);
+  [[-95,52,34],[-55,60,40],[0,64,44],[55,60,40],[95,52,34]].forEach(([dx,dy,r])=>circ(c,dx,dy,r,'#ffffff'));
+  c.fillStyle='#f3c6d3';c.fillRect(-70,-30,140,75);
+  c.fillStyle='#e9a9bd';for(let i=0;i<7;i++)c.fillRect(-70+i*21,-42,13,14);
+  for(const tx of[-78,78]){c.fillStyle='#f3c6d3';c.fillRect(tx-16,-55,32,100);c.fillStyle='#c94f7c';c.beginPath();c.moveTo(tx-21,-55);c.lineTo(tx,-95);c.lineTo(tx+21,-55);c.fill();
+    c.strokeStyle='#7a4a22';c.lineWidth=2;c.beginPath();c.moveTo(tx,-95);c.lineTo(tx,-115);c.stroke();c.fillStyle='#ffc83d';c.beginPath();c.moveTo(tx,-115);c.lineTo(tx+16+Math.sin(t/200)*3,-109);c.lineTo(tx,-103);c.fill();
+    c.fillStyle='#5b3a52';c.fillRect(tx-5,-35,10,16)}
+  // kapu malacorral
+  c.fillStyle='#5b3a52';c.beginPath();c.moveTo(-22,45);c.lineTo(-22,8);c.arc(0,8,22,Math.PI,0);c.lineTo(22,45);c.fill();
+  c.fillStyle='#ff8fae';c.beginPath();c.ellipse(0,-12,15,10,0,0,7);c.fill();circ(c,-5,-12,3,'#b8436b');circ(c,5,-12,3,'#b8436b');
+  c.restore();
+  if(zz>0){c.font='800 30px "Baloo 2",sans-serif';c.textAlign='left';c.fillStyle='#7b5cff';const k=(t/600)%3;c.fillText('Z'+(k>1?'z':'')+(k>2?'z':'')+(zz>1?' ×'+zz:''),x+100,y-60)}
 }
 function drawSling(c,s,down,pull,t){
   const x=SLX[s],col=SIDE_COL[s];
@@ -794,6 +854,7 @@ function draw(){
   c.setTransform(1,0,0,1,0,0);c.drawImage(bgCv,0,0);
   c.setTransform(sc*dpr,0,0,sc*dpr,ox*dpr,oy*dpr);
   drawSky(c,t);
+  drawCastle(c,t,v.zz);
   const me=mySide();
   // csúzlik hátsó gumija
   const forks=[0,1].map(s=>drawSling(c,s,v.sl[s],null,t));
@@ -802,24 +863,28 @@ function draw(){
   // király
   const [kx,ky,kd,kh]=v.kg;const kWalk=v.ph==='play';
   drawPig(c,kx,ky,KING_R,'k',kd||1,t,v.k-kh<20&&kh>0,kWalk,true,v.lv-1);
-  // malacok
-  for(const p of v.p)drawPig(c,p[1],p[2],p[3]==='h'?PIG_R+2:PIG_R,p[3],p[4],t+p[0]*77,p[5],p[6]&&v.ph==='play'&&!p[5],false);
-  // madarak
+  // malacok és madarak; a csúzliba töltöttet külön rajzoljuk a gumival
+  const loaded=[null,null];
+  for(const p of v.p){
+    const [id,x,y,ty,dir,kn,ld,st,side]=p,r=ty==='h'?PIG_R+2:PIG_R;
+    if(st===1&&v.ld[side]===id){loaded[side]=(px,py)=>drawPig(c,px,py,r*.8,ty,side?-1:1,t,0,false,false);continue}
+    drawPig(c,x,y,st===1?r*.8:r,ty,st===1?(side?-1:1):dir,t+id*77,kn,ld&&st===0&&v.ph==='play'&&!kn,false);
+  }
   for(const b of v.b){
     const [id,col,x,y,ang,st,side,tgt,used,own,dz]=b;
-    if(st===0&&v.ld[side]===id){
-      // betöltött madár: ha én húzom, a húzott helyen
-      let px=x,py=y;
-      const myDrag=drag&&drag.on&&side===me;const pend=pendingShot&&pendingShot.id===id&&t-pendingShot.t<900;
-      if(myDrag||pend){const d=myDrag?drag.v:pendingShot.v;px=SLX[side]-d[0];py=POUCH_Y-d[1]}
-      drawBand(c,forks[side],px,py,true);
-      if(!v.sl[side])drawBird(c,col,px,py,0,0,t,0,used);
-      drawBand(c,forks[side],px,py,false);
-      if(myDrag)drawAim(c,side,drag.v);
-      continue;
-    }
+    if(st===0&&v.ld[side]===id){loaded[side]=(px,py)=>drawBird(c,col,px,py,0,0,t,0,used);continue}
     drawBird(c,col,x,y,ang,st,t+id*50,dz,used,st===2?11/15:1);
-    if(st===4&&tgt!==side&&false){}
+  }
+  for(const side of[0,1]){
+    const f=loaded[side];if(!f)continue;
+    // betöltött madár vagy malac: ha én húzom, a húzott helyen
+    let px=SLX[side],py=POUCH_Y;const id=v.ld[side];
+    const myDrag=drag&&drag.on&&side===me;const pend=pendingShot&&pendingShot.id===id&&t-pendingShot.t<900;
+    if(myDrag||pend){const d=myDrag?drag.v:pendingShot.v;px=SLX[side]-d[0];py=POUCH_Y-d[1]}
+    drawBand(c,forks[side],px,py,true);
+    if(!v.sl[side])f(px,py);
+    drawBand(c,forks[side],px,py,false);
+    if(myDrag)drawAim(c,side,drag.v,v.p.some(p=>p[0]===id)?VMAXP:VMAX);
   }
   // üres csúzli gumija
   for(const s of[0,1])if(!v.ld[s]&&!v.sl[s]){c.strokeStyle='#3b2414';c.lineWidth=7;c.beginPath();c.moveTo(...forks[s].l);c.quadraticCurveTo(SLX[s],GY-110,...forks[s].r);c.stroke()}
@@ -835,8 +900,8 @@ function draw(){
     c.globalAlpha=1-a*a;c.font=`800 ${f.size}px "Baloo 2",sans-serif`;c.textAlign='center';c.lineWidth=6;c.strokeStyle='#1c3d5a';const y=f.y-30-a*60;c.strokeText(f.txt,f.x,y);c.fillStyle=f.col;c.fillText(f.txt,f.x,y);c.globalAlpha=1}
   if(v.ph==='count'&&v.cd>0){c.font='800 34px "Baloo 2",sans-serif';c.textAlign='center';c.fillStyle='#1c3d5a';c.fillText('Húzd hátra az ujjad, és engedd el!',W/2,200)}
 }
-function drawAim(c,s,d){
-  const n=[d[0]/MAXPULL,d[1]/MAXPULL];let x=SLX[s],y=POUCH_Y,vx=n[0]*VMAX,vy=n[1]*VMAX;
+function drawAim(c,s,d,vm){
+  const n=[d[0]/MAXPULL,d[1]/MAXPULL];let x=SLX[s],y=POUCH_Y,vx=n[0]*vm,vy=n[1]*vm;
   for(let i=1;i<=48;i++){vy+=ACC;x+=vx;y+=vy;if(i%4===0)circ(c,x,y,5-i/16,`rgba(255,255,255,${1-i/55})`)}
 }
 (function anim(){try{if(cv&&$('cv'))draw()}catch(e){if(DEBUG)console.error(e)}requestAnimationFrame(anim)})();
@@ -850,6 +915,7 @@ function bindPlay(el){
     const [wx,wy]=toWorld(e.clientX,e.clientY);
     // a sorban álló saját madárra koppintás: az kerül a csúzliba
     for(const b of v.b)if(b[5]===0&&b[6]===me&&v.ld[me]!==b[0]&&Math.hypot(b[2]-wx,b[3]-wy)<30){send({t:'sel',b:b[0]});Snd.play('click');return}
+    for(const p of v.p)if(p[7]===1&&p[8]===me&&v.ld[me]!==p[0]&&Math.hypot(p[1]-wx,p[2]-wy)<30){send({t:'sel',b:p[0]});Snd.play('click');return}
     drag={id:e.pointerId,sx:e.clientX,sy:e.clientY,t:performance.now(),v:[0,0],on:false,can:!!v.ld[me]&&!v.sl[me]&&v.ph==='play'};
   });
   el.addEventListener('pointermove',e=>{
@@ -887,7 +953,7 @@ function renderHome(){
    <button class="main" id="create" style="width:100%">Szoba nyitása</button>
    <div class="row" style="margin-top:10px"><input id="code" placeholder="Szobakód, pl. KLMN" maxlength="8" autocomplete="off" style="text-transform:uppercase"><button id="join" style="flex:none">Belépés</button></div></div>
   <div class="card"><h2>Gyakorlás a gép ellen</h2><button class="ghost" id="solo" style="width:100%">Gyakorlás</button></div>
-  <div class="card"><h2>Szabályok</h2><p style="margin:0">Mindkét oldalon van egy csúzli, négy madárral. Középen sétál a malackirály: akinek a csúzliját ledönti, az veszít. A királyt nem lehet legyőzni, de ha eltalálod, megfordul. Felülről malacok potyognak, lelőve pontot érnek (sisakos 2 pontot, neki két élete van). A kilőtt madár elkábul, aztán a közelebbi csúzlihoz sétál haza, így át is kerülhet a másikhoz.</p>
+  <div class="card"><h2>Szabályok</h2><p style="margin:0">Mindkét oldalon van egy csúzli, négy madárral. Középen sétál a malackirály: akinek a csúzliját ledönti, az veszít. A királyt nem lehet legyőzni, de ha eltalálod, megfordul. Az égi disznóólból malacok potyognak, lelőve pontot érnek (sisakos 2 pontot, neki két élete van). Ha egy malac a csúzlihoz ér, beáll a sorba, és kilőhető: a kilőtt malac nem bántja a többit, és visszasétál. Ha visszalövöd az égi ólba, 10 másodpercig alszik. A kilőtt madár elkábul, aztán a közelebbi csúzlihoz sétál haza, így át is kerülhet a másikhoz.</p>
    <p class="hint">Lövés: húzd hátra az ujjad bárhol a képernyőn, és engedd el. Repülés közben koppints: a sárga felgyorsul, a kék háromfelé válik, a fekete felrobban. A sorban álló madaradra koppintva azt töltöd be.</p></div>
   ${S.err?`<p class="err">${esc(S.err)}</p>`:''}`;
   $('hero').appendChild(heroArt());
@@ -923,9 +989,8 @@ function renderGame(){
   let p=$('play');if(p)p.remove();
   p=document.createElement('div');p.id='play';
   p.innerHTML=`<canvas id="cv" aria-label="Játéktér: húzd hátra az ujjad a lövéshez"></canvas>
-   <div class="hud"><div class="pl" id="pl0"></div>
-    <div class="mid"><span class="clock" id="clock"></span><span id="stall" hidden>Kapcsolódás…</span><div class="tools"><button id="gsnd"></button><button id="gfull" aria-label="Teljes képernyő">⛶</button><button id="gexit">Kilépés</button></div></div>
-    <div class="pl" id="pl1"></div></div>`;
+   <div class="hud"><div class="mid" style="align-items:flex-start"><div class="pl" id="pl0"></div><span class="clock" id="clock"></span><span id="stall" hidden>Kapcsolódás…</span></div>
+    <div class="mid" style="align-items:flex-end"><div class="pl" id="pl1"></div><div class="tools"><button id="gsnd"></button><button id="gfull" aria-label="Teljes képernyő">⛶</button><button id="gexit">Kilépés</button></div></div></div>`;
   document.body.appendChild(p);
   fitCanvas();bindPlay($('cv'));
   $('gexit').onclick=()=>{if(confirmExit())leave()};
